@@ -3,7 +3,14 @@ import SwiftData
 
 /// Builds the shared `ModelContainer` used by the app and (later) its extensions.
 public enum PMStore {
+    /// macOS only grants development-signed apps group containers prefixed with the Team ID
+    /// ("Group containers identifiers should be prefixed by requestor's team ID"), so the Mac
+    /// uses the team-prefixed form. Each device keeps its own store; iCloud syncs between them.
+    #if os(macOS)
+    public static let appGroupID = "Y382F52F3K.com.tedji.workingpm"
+    #else
     public static let appGroupID = "group.com.tedji.workingpm"
+    #endif
     public static let cloudKitContainerID = "iCloud.com.tedji.workingpm"
 
     public static var modelTypes: [any PersistentModel.Type] { [

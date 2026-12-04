@@ -118,6 +118,31 @@ enum DebugLaunch {
             try? await Task.sleep(for: .milliseconds(600))
             router.debugScreen = DebugScreen(id: screen)
         }
+        if defaults.bool(forKey: "syncProbe") {
+            await syncProbe(container: context.container)
+        }
+    }
+
+    /// `-syncProbe YES`: prints what the local store contains every 5 s (to stderr), so sync can
+    /// be verified from a terminal. A fresh context each tick picks up CloudKit imports.
+    private static func syncProbe(container: ModelContainer) async {
+        var last = ""
+        while !Task.isCancelled {
+            let context = ModelContext(container)
+            var recent = FetchDescriptor<TaskItem>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)])
+            recent.fetchLimit = 5
+            let tasks = (try? context.fetch(recent)) ?? []
+            let line = "[syncProbe] projects=\((try? context.fetchCount(FetchDescriptor<Project>())) ?? -1)"
+                + " tasks=\((try? context.fetchCount(FetchDescriptor<TaskItem>())) ?? -1)"
+                + " meetings=\((try? context.fetchCount(FetchDescriptor<Meeting>())) ?? -1)"
+                + " recent=" + tasks.map { "\($0.title)[\($0.status.rawValue)\($0.isCurrent ? ",current" : "")]" }
+                    .joined(separator: " | ")
+            if line != last {
+                FileHandle.standardError.write(Data("\(Date.now.formatted(date: .omitted, time: .standard)) \(line)\n".utf8))
+                last = line
+            }
+            try? await Task.sleep(for: .seconds(5))
+        }
     }
 }
 #endif

@@ -50,7 +50,10 @@ Debug 构建支持启动参数：`-seedSampleData YES`（空库时填充示例�
 ### 首次签名与配置（只需一次）
 
 1. Xcode → Settings → Accounts 添加开发者账号（Team `Y382F52F3K`）。
-2. 打开 `WorkingPM.xcodeproj` → target WorkingPM → Signing & Capabilities，确认 Team 已选中、iCloud（CloudKit，容器 `iCloud.com.tedji.workingpm`）和 App Groups（`group.com.tedji.workingpm`）无红色报错；首次构建时 Xcode 会自动在开发者后台注册 App ID、App Group 和 iCloud 容器。
+2. 打开 `WorkingPM.xcodeproj` → target WorkingPM → Signing & Capabilities，确认 Team 已选中、iCloud（CloudKit，容器 `iCloud.com.tedji.workingpm`）和 App Groups 无红色报错；首次构建时 Xcode 会自动在开发者后台注册 App ID、App Group 和 iCloud 容器。
+   - App Group：iOS 用 `group.com.tedji.workingpm`；macOS 用带 Team 前缀的 `Y382F52F3K.com.tedji.workingpm`（entitlements 里写作 `$(TeamIdentifierPrefix)com.tedji.workingpm`），因为 macOS 会拒绝开发签名的 App 访问 `group.` 前缀的容器（日志：*Group containers identifiers should be prefixed by requestor's team ID*）。两端各自存本地库、通过 iCloud 同步，所以 ID 不同不影响同步。
+   - 如果 Mac 描述文件是在 App Group 登记之前生成的（缺 `application-groups`），删掉 `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` 里对应的 `.provisionprofile`，在 Xcode 里对 My Mac 重新构建一次即可。
+   - 命令行 `xcodebuild -allowProvisioningUpdates` 可能报 "No Accounts"（读不到 Xcode 登录的账号）；先在 Xcode 界面里构建一次生成描述文件，之后命令行构建直接复用。
 3. 在 Scheme → Run → Arguments 临时加 `-initCloudKitSchema YES`，在 Mac 上运行一次，把完整 schema 推送到 CloudKit **开发环境**，之后去掉该参数。
 4. 分别运行到「My Mac」和 iPhone（两台设备登录同一 iCloud 账户，iPhone 需开启开发者模式）。
 
@@ -68,4 +71,4 @@ Debug 构建支持启动参数：`-seedSampleData YES`（空库时填充示例�
 CloudKit Console（icloud.developer.apple.com）→ 容器 → Schema → **Deploy Schema Changes to Production**。
 TestFlight / App Store 版本只读取生产环境 schema；部署后字段只能新增，不能删除或改类型。
 
-Debug 启动参数补充：`-disableCloudSync YES`（本次运行只用本地数据库；`-seedSampleData` 仅在此模式下生效，避免示例数据同步到 iCloud）、`-initCloudKitSchema YES`、`-debugScreen settings`。
+Debug 启动参数补充：`-disableCloudSync YES`（本次运行只用本地数据库；`-seedSampleData` 仅在此模式下生效，避免示例数据同步到 iCloud）、`-initCloudKitSchema YES`、`-debugScreen settings`、`-syncProbe YES`（每 5 秒把本地库的项目/任务/会议数量和最近 5 条任务打印到 stderr，用于在终端核对同步；iPhone 上用 `xcrun devicectl device process launch --console --terminate-existing --device <UDID> com.tedji.workingpm -syncProbe YES` 查看）。
