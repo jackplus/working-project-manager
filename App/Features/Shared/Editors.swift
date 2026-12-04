@@ -2,8 +2,11 @@ import PMCore
 import SwiftData
 import SwiftUI
 
-// Editors keep their values in @State and only write to the model on save,
-// so "取消" never leaves half-edited or empty objects behind.
+// Keep the original snapshot for the lifetime of the form so incoming updates
+// to untouched fields survive a save.
+private extension PersistentModel {
+    var isAvailableForEditing: Bool { modelContext != nil && !isDeleted }
+}
 
 // MARK: - Task
 
@@ -15,66 +18,76 @@ struct TaskEditor: View {
 
     let task: TaskItem?
 
-    @State private var title: String
-    @State private var notes: String
-    @State private var priority: Priority
-    @State private var status: TaskStatus
-    @State private var scheduledDate: Date?
-    @State private var dueDate: Date?
-    @State private var project: Project?
-    @State private var milestone: Milestone?
+    private struct Fields {
+        var title: String
+        var notes: String
+        var priority: Priority
+        var status: TaskStatus
+        var scheduledDate: Date?
+        var dueDate: Date?
+        var project: Project?
+        var milestone: Milestone?
+    }
+
+    @State private var original: Fields
+    @State private var draft: Fields
     @State private var confirmDelete = false
+    @State private var recordUnavailable = false
 
     init(task: TaskItem? = nil, project: Project? = nil, date: Date? = nil) {
         self.task = task
-        _title = State(initialValue: task?.title ?? "")
-        _notes = State(initialValue: task?.notes ?? "")
-        _priority = State(initialValue: task?.priority ?? .medium)
-        _status = State(initialValue: task?.status ?? .todo)
-        _scheduledDate = State(initialValue: task?.scheduledDate ?? date)
-        _dueDate = State(initialValue: task?.dueDate)
-        _project = State(initialValue: task?.project ?? project)
-        _milestone = State(initialValue: task?.milestone)
+        let fields = Fields(
+            title: task?.title ?? "",
+            notes: task?.notes ?? "",
+            priority: task?.priority ?? .medium,
+            status: task?.status ?? .todo,
+            scheduledDate: task?.scheduledDate(in: .current) ?? date,
+            dueDate: task?.dueDate(in: .current),
+            project: task?.project ?? project,
+            milestone: task?.milestone
+        )
+        _original = State(initialValue: fields)
+        _draft = State(initialValue: fields)
     }
 
     private var projects: [Project] {
-        allProjects.filter { $0.status.isOpen || $0 == project }
+        allProjects.filter { $0.status.isOpen || $0 == draft.project }
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("任务标题", text: $title)
-                    TextField("备注", text: $notes, axis: .vertical).lineLimit(2...8)
+                    TextField("任务标题", text: $draft.title)
+                    TextField("备注", text: $draft.notes, axis: .vertical).lineLimit(2...8)
                 }
                 Section {
-                    Picker("项目", selection: $project) {
+                    Picker("项目", selection: $draft.project) {
                         Text("无（收件箱）").tag(Project?.none)
                         ForEach(projects) { Text($0.name).tag(Optional($0)) }
                     }
-                    .onChange(of: project) { milestone = nil }
-                    if let milestones = project?.milestones, !milestones.isEmpty {
-                        Picker("里程碑", selection: $milestone) {
+                    .onChange(of: draft.project) { draft.milestone = nil }
+                    if let milestones = draft.project?.milestones, !milestones.isEmpty {
+                        Picker("里程碑", selection: $draft.milestone) {
                             Text("无").tag(Milestone?.none)
                             ForEach(milestones.sorted { $0.sortIndex < $1.sortIndex }) {
                                 Text($0.title).tag(Optional($0))
                             }
                         }
                     }
-                    Picker("优先级", selection: $priority) {
+                    Picker("优先级", selection: $draft.priority) {
                         ForEach(Priority.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     if task != nil {
-                        Picker("状态", selection: $status) {
+                        Picker("状态", selection: $draft.status) {
                             ForEach(TaskStatus.allCases) { Text($0.title).tag($0) }
                         }
                     }
                 }
                 Section("时间") {
-                    OptionalDateRow(title: "计划日期", date: $scheduledDate)
-                    OptionalDateRow(title: "截止日期", date: $dueDate)
+                    OptionalDateRow(title: "计划日期", date: $draft.scheduledDate)
+                    OptionalDateRow(title: "截止日期", date: $draft.dueDate)
                 }
                 if task != nil {
                     Section {
@@ -87,7 +100,7 @@ struct TaskEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: save).disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("保存", action: save).disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .confirmationDialog("删除这个任务？", isPresented: $confirmDelete) {
@@ -97,29 +110,57 @@ struct TaskEditor: View {
                 }
             }
         }
+        .alert("无法保存任务", isPresented: $recordUnavailable) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text("此任务已删除，或所选项目及里程碑已变更。")
+        }
         .macSheetFrame()
     }
 
     private func save() {
-        let target: TaskItem
+        guard task?.isAvailableForEditing != false else {
+            recordUnavailable = true
+            return
+        }
+        let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let projectChanged = draft.project != original.project
+        let selectedProject = projectChanged || task == nil ? draft.project : task?.project
+        if projectChanged || draft.milestone != original.milestone || task == nil {
+            if selectedProject?.isAvailableForEditing == false || draft.milestone?.isAvailableForEditing == false ||
+                (draft.milestone != nil && draft.milestone?.project != selectedProject) {
+                recordUnavailable = true
+                return
+            }
+        }
+
         if let task {
-            target = task
+            var changes = EditChanges(task, original: original, draft: draft)
+            changes.apply(\.title) { _ in
+                MeetingService.preserveActionItemOrigin(for: task)
+                task.title = title
+            }
+            changes.apply(\.notes, to: \.notes)
+            changes.apply(\.priority, to: \.priority)
+            changes.apply(\.scheduledDate) { task.schedule(on: $0, hasTime: task.hasScheduledTime) }
+            changes.apply(\.dueDate) { task.setDueDay($0) }
+            changes.apply(\.project, to: \.project)
+            if projectChanged, task.milestone?.project != task.project {
+                task.milestone = nil
+            }
+            changes.apply(\.milestone, to: \.milestone)
+            changes.apply(\.status) { status in
+                if status != .doing { task.isCurrent = false }
+                task.status = status
+            }
+            if changes.hasChanges { task.touch() }
         } else {
-            target = TaskItem(title: "")
-            context.insert(target)
+            let task = TaskItem(title: title, notes: draft.notes, priority: draft.priority, project: draft.project)
+            task.schedule(on: draft.scheduledDate)
+            task.setDueDay(draft.dueDate)
+            task.milestone = draft.milestone
+            context.insert(task)
         }
-        target.title = title.trimmingCharacters(in: .whitespaces)
-        target.notes = notes
-        target.priority = priority
-        target.scheduledDate = scheduledDate
-        target.dueDate = dueDate
-        target.project = project
-        target.milestone = milestone
-        if task != nil, target.status != status {
-            if status != .doing { target.isCurrent = false }
-            target.status = status
-        }
-        target.touch()
         dismiss()
     }
 }
@@ -134,15 +175,21 @@ struct MeetingEditor: View {
 
     let meeting: Meeting?
 
-    @State private var title: String
-    @State private var startDate: Date
-    @State private var duration: Int
-    @State private var participants: String
-    @State private var location: String
-    @State private var agenda: String
-    @State private var project: Project?
-    @State private var status: MeetingStatus
+    private struct Fields {
+        var title: String
+        var startDate: Date
+        var duration: Int
+        var participants: String
+        var location: String
+        var agenda: String
+        var project: Project?
+        var status: MeetingStatus
+    }
+
+    @State private var original: Fields
+    @State private var draft: Fields
     @State private var confirmDelete = false
+    @State private var recordUnavailable = false
 
     static let durations = [15, 30, 45, 60, 90, 120, 180]
 
@@ -156,48 +203,52 @@ struct MeetingEditor: View {
             let hour = cal.dateInterval(of: .hour, for: .now)!.start
             return cal.date(byAdding: .hour, value: 1, to: hour)!
         }()
-        _title = State(initialValue: meeting?.title ?? "")
-        _startDate = State(initialValue: meeting?.startDate ?? defaultStart)
-        _duration = State(initialValue: meeting?.durationMinutes ?? 30)
-        _participants = State(initialValue: meeting?.participants ?? "")
-        _location = State(initialValue: meeting?.location ?? "")
-        _agenda = State(initialValue: meeting?.agenda ?? "")
-        _project = State(initialValue: meeting?.project ?? project)
-        _status = State(initialValue: meeting?.status ?? .planned)
+        let fields = Fields(
+            title: meeting?.title ?? "",
+            startDate: meeting?.startDate ?? defaultStart,
+            duration: meeting?.durationMinutes ?? 30,
+            participants: meeting?.participants ?? "",
+            location: meeting?.location ?? "",
+            agenda: meeting?.agenda ?? "",
+            project: meeting?.project ?? project,
+            status: meeting?.status ?? .planned
+        )
+        _original = State(initialValue: fields)
+        _draft = State(initialValue: fields)
     }
 
     private var projects: [Project] {
-        allProjects.filter { $0.status.isOpen || $0 == project }
+        allProjects.filter { $0.status.isOpen || $0 == draft.project }
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("会议主题", text: $title)
-                    TextField("参与人（如：张三, 李四）", text: $participants)
-                    TextField("地点或会议链接", text: $location)
+                    TextField("会议主题", text: $draft.title)
+                    TextField("参与人（如：张三, 李四）", text: $draft.participants)
+                    TextField("地点或会议链接", text: $draft.location)
                 }
                 Section("时间") {
-                    DatePicker("开始", selection: $startDate)
-                    Picker("时长", selection: $duration) {
+                    DatePicker("开始", selection: $draft.startDate)
+                    Picker("时长", selection: $draft.duration) {
                         ForEach(Self.durations, id: \.self) { Text("\($0) 分钟").tag($0) }
-                        if !Self.durations.contains(duration) { Text("\(duration) 分钟").tag(duration) }
+                        if !Self.durations.contains(draft.duration) { Text("\(draft.duration) 分钟").tag(draft.duration) }
                     }
                 }
                 Section {
-                    Picker("项目", selection: $project) {
+                    Picker("项目", selection: $draft.project) {
                         Text("无").tag(Project?.none)
                         ForEach(projects) { Text($0.name).tag(Optional($0)) }
                     }
                     if meeting != nil {
-                        Picker("状态", selection: $status) {
+                        Picker("状态", selection: $draft.status) {
                             ForEach(MeetingStatus.allCases) { Text($0.title).tag($0) }
                         }
                     }
                 }
                 Section("议题") {
-                    TextField("要讨论的内容", text: $agenda, axis: .vertical).lineLimit(3...10)
+                    TextField("要讨论的内容", text: $draft.agenda, axis: .vertical).lineLimit(3...10)
                 }
                 if meeting != nil {
                     Section {
@@ -210,7 +261,7 @@ struct MeetingEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: save).disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("保存", action: save).disabled(draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .confirmationDialog("删除这个会议？行动项会保留。", isPresented: $confirmDelete) {
@@ -220,26 +271,37 @@ struct MeetingEditor: View {
                 }
             }
         }
+        .alert("会议或所选项目已删除", isPresented: $recordUnavailable) {
+            Button("好", role: .cancel) {}
+        }
         .macSheetFrame()
     }
 
     private func save() {
-        let target: Meeting
-        if let meeting {
-            target = meeting
-        } else {
-            target = Meeting(title: "", startDate: startDate)
-            context.insert(target)
+        let usesSelectedProject = meeting == nil || draft.project != original.project
+        guard meeting?.isAvailableForEditing != false,
+              !usesSelectedProject || draft.project?.isAvailableForEditing != false else {
+            recordUnavailable = true
+            return
         }
-        target.title = title.trimmingCharacters(in: .whitespaces)
-        target.startDate = startDate
-        target.durationMinutes = duration
-        target.participants = participants
-        target.location = location
-        target.agenda = agenda
-        target.project = project
-        target.status = status
-        target.touch()
+        let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let meeting {
+            var changes = EditChanges(meeting, original: original, draft: draft)
+            changes.apply(\.title) { _ in meeting.title = title }
+            changes.apply(\.startDate, to: \.startDate)
+            changes.apply(\.duration, to: \.durationMinutes)
+            changes.apply(\.participants, to: \.participants)
+            changes.apply(\.location, to: \.location)
+            changes.apply(\.agenda, to: \.agenda)
+            changes.apply(\.project, to: \.project)
+            changes.apply(\.status, to: \.status)
+            if changes.hasChanges { meeting.touch() }
+        } else {
+            context.insert(Meeting(
+                title: title, startDate: draft.startDate, durationMinutes: draft.duration,
+                participants: draft.participants, location: draft.location, agenda: draft.agenda, project: draft.project
+            ))
+        }
         dismiss()
     }
 }
@@ -253,39 +315,49 @@ struct ProjectEditor: View {
     let project: Project?
     var onDelete: (() -> Void)?
 
-    @State private var name: String
-    @State private var summary: String
-    @State private var status: ProjectStatus
-    @State private var priority: Priority
-    @State private var colorHex: String
-    @State private var icon: String
-    @State private var startDate: Date?
-    @State private var targetDate: Date?
-    @State private var progressMode: ProgressMode
-    @State private var manualProgress: Double
+    private struct Fields {
+        var name: String
+        var summary: String
+        var status: ProjectStatus
+        var priority: Priority
+        var colorHex: String
+        var icon: String
+        var startDate: Date?
+        var targetDate: Date?
+        var progressMode: ProgressMode
+        var manualProgress: Double
+    }
+
+    @State private var original: Fields
+    @State private var draft: Fields
     @State private var confirmDelete = false
+    @State private var recordUnavailable = false
 
     init(project: Project? = nil, onDelete: (() -> Void)? = nil) {
         self.project = project
         self.onDelete = onDelete
-        _name = State(initialValue: project?.name ?? "")
-        _summary = State(initialValue: project?.summary ?? "")
-        _status = State(initialValue: project?.status ?? .active)
-        _priority = State(initialValue: project?.priority ?? .medium)
-        _colorHex = State(initialValue: project?.colorHex ?? ProjectStyle.colors[0])
-        _icon = State(initialValue: project?.icon ?? "folder")
-        _startDate = State(initialValue: project?.startDate)
-        _targetDate = State(initialValue: project?.targetDate)
-        _progressMode = State(initialValue: project?.progressMode ?? .automatic)
-        _manualProgress = State(initialValue: project?.manualProgress ?? 0)
+        let fields = Fields(
+            name: project?.name ?? "",
+            summary: project?.summary ?? "",
+            status: project?.status ?? .active,
+            priority: project?.priority ?? .medium,
+            colorHex: project?.colorHex ?? ProjectStyle.colors[0],
+            icon: project?.icon ?? "folder",
+            startDate: project?.startDate,
+            targetDate: project?.targetDate,
+            progressMode: project?.progressMode ?? .automatic,
+            manualProgress: project?.manualProgress ?? 0
+        )
+        _original = State(initialValue: fields)
+        _draft = State(initialValue: fields)
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("项目名称", text: $name)
-                    TextField("一句话描述", text: $summary, axis: .vertical).lineLimit(1...4)
+                    TextField("项目名称", text: $draft.name)
+                    TextField("一句话描述", text: $draft.summary, axis: .vertical).lineLimit(1...4)
                 }
                 Section("外观") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 10) {
@@ -294,45 +366,45 @@ struct ProjectEditor: View {
                                 .fill(Color(hex: hex))
                                 .frame(width: 26, height: 26)
                                 .overlay {
-                                    if hex == colorHex {
+                                    if hex == draft.colorHex {
                                         Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white)
                                     }
                                 }
-                                .onTapGesture { colorHex = hex }
+                                .onTapGesture { draft.colorHex = hex }
                         }
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 10) {
                         ForEach(ProjectStyle.icons, id: \.self) { symbol in
                             Image(systemName: symbol)
                                 .frame(width: 32, height: 32)
-                                .foregroundStyle(symbol == icon ? .white : .primary)
-                                .background(symbol == icon ? Color(hex: colorHex) : .clear,
+                                .foregroundStyle(symbol == draft.icon ? .white : .primary)
+                                .background(symbol == draft.icon ? Color(hex: draft.colorHex) : .clear,
                                             in: RoundedRectangle(cornerRadius: 8))
-                                .onTapGesture { icon = symbol }
+                                .onTapGesture { draft.icon = symbol }
                         }
                     }
                 }
                 Section {
-                    Picker("状态", selection: $status) {
+                    Picker("状态", selection: $draft.status) {
                         ForEach(ProjectStatus.allCases) { Text($0.title).tag($0) }
                     }
-                    Picker("优先级", selection: $priority) {
+                    Picker("优先级", selection: $draft.priority) {
                         ForEach(Priority.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
                 }
                 Section("时间") {
-                    OptionalDateRow(title: "开始日期", date: $startDate)
-                    OptionalDateRow(title: "目标完成", date: $targetDate)
+                    OptionalDateRow(title: "开始日期", date: $draft.startDate)
+                    OptionalDateRow(title: "目标完成", date: $draft.targetDate)
                 }
                 Section("进度") {
-                    Picker("计算方式", selection: $progressMode) {
+                    Picker("计算方式", selection: $draft.progressMode) {
                         ForEach(ProgressMode.allCases) { Text($0.title).tag($0) }
                     }
-                    if progressMode == .manual {
+                    if draft.progressMode == .manual {
                         HStack {
-                            Slider(value: $manualProgress, in: 0...1, step: 0.05)
-                            Text(Fmt.percent(manualProgress)).monospacedDigit().frame(width: 44)
+                            Slider(value: $draft.manualProgress, in: 0...1, step: 0.05)
+                            Text(Fmt.percent(draft.manualProgress)).monospacedDigit().frame(width: 44)
                         }
                     }
                 }
@@ -347,7 +419,7 @@ struct ProjectEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: save).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("保存", action: save).disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .confirmationDialog("删除项目会同时删除其任务、里程碑和进展日志，会议会保留。",
@@ -359,29 +431,41 @@ struct ProjectEditor: View {
                 }
             }
         }
+        .alert("项目已删除", isPresented: $recordUnavailable) {
+            Button("好", role: .cancel) {}
+        }
         .macSheetFrame(height: 640)
     }
 
     private func save() {
-        let target: Project
-        if let project {
-            target = project
-        } else {
-            target = Project(name: "")
-            target.sortIndex = Date.now.timeIntervalSinceReferenceDate
-            context.insert(target)
+        guard project?.isAvailableForEditing != false else {
+            recordUnavailable = true
+            return
         }
-        target.name = name.trimmingCharacters(in: .whitespaces)
-        target.summary = summary
-        target.status = status
-        target.priority = priority
-        target.colorHex = colorHex
-        target.icon = icon
-        target.startDate = startDate
-        target.targetDate = targetDate
-        target.progressMode = progressMode
-        target.manualProgress = manualProgress
-        target.touch()
+        let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let project {
+            var changes = EditChanges(project, original: original, draft: draft)
+            changes.apply(\.name) { _ in project.name = name }
+            changes.apply(\.summary, to: \.summary)
+            changes.apply(\.status, to: \.status)
+            changes.apply(\.priority, to: \.priority)
+            changes.apply(\.colorHex, to: \.colorHex)
+            changes.apply(\.icon, to: \.icon)
+            changes.apply(\.startDate, to: \.startDate)
+            changes.apply(\.targetDate, to: \.targetDate)
+            changes.apply(\.progressMode, to: \.progressMode)
+            changes.apply(\.manualProgress, to: \.manualProgress)
+            if changes.hasChanges { project.touch() }
+        } else {
+            let project = Project(
+                name: name, summary: draft.summary, status: draft.status, priority: draft.priority,
+                colorHex: draft.colorHex, icon: draft.icon, startDate: draft.startDate, targetDate: draft.targetDate
+            )
+            project.sortIndex = Date.now.timeIntervalSinceReferenceDate
+            project.progressMode = draft.progressMode
+            project.manualProgress = draft.manualProgress
+            context.insert(project)
+        }
         dismiss()
     }
 }

@@ -5,23 +5,42 @@ import SwiftData
 public enum CurrentTaskService {
 
     public static func current(in context: ModelContext) throws -> TaskItem? {
-        try context.fetch(PlanQueries.currentTask()).first
+        rankedCandidates(try context.fetch(PlanQueries.currentTasks())).first
+    }
+
+    /// A stable tie-breaker makes both devices choose the same task after an offline merge.
+    public static func rankedCandidates(_ tasks: [TaskItem]) -> [TaskItem] {
+        tasks.filter { $0.isCurrent && $0.isOpen }.sorted {
+            let first = $0.currentStartedAt ?? $0.updatedAt
+            let second = $1.currentStartedAt ?? $1.updatedAt
+            return first == second ? $0.id.uuidString < $1.id.uuidString : first > second
+        }
+    }
+
+    public static func reconcile(_ tasks: [TaskItem]) {
+        for task in rankedCandidates(tasks).dropFirst() {
+            clear(task)
+        }
     }
 
     /// Makes `task` the current task and puts any previous current task back to todo.
     public static func start(_ task: TaskItem, in context: ModelContext) throws {
         let others = try context.fetch(FetchDescriptor<TaskItem>(predicate: #Predicate { $0.isCurrent == true }))
         for other in others where other.persistentModelID != task.persistentModelID {
-            other.isCurrent = false
-            if other.status == .doing { other.status = .todo }
+            clear(other)
         }
         task.status = .doing
         task.isCurrent = true
-        task.touch()
+        task.currentStartedAt = Date()
     }
 
     /// Stops working on `task` without finishing it.
-    public static func pause(_ task: TaskItem) {
+    public static func pause(_ task: TaskItem, in context: ModelContext) throws {
+        reconcile(try context.fetch(PlanQueries.currentTasks()))
+        clear(task)
+    }
+
+    private static func clear(_ task: TaskItem) {
         task.isCurrent = false
         if task.status == .doing { task.status = .todo }
     }
@@ -34,6 +53,7 @@ public enum CurrentTaskService {
         now: Date = Date(),
         calendar: Calendar = .current
     ) throws -> TaskItem? {
+        reconcile(try context.fetch(PlanQueries.currentTasks()))
         task.status = .done
         task.completedAt = now
         let open = try context.fetch(PlanQueries.openTasks())
@@ -71,16 +91,27 @@ public enum MeetingService {
         }
     }
 
-    /// Turns checklist items in the meeting notes into tasks, skipping titles that already exist
-    /// as action items of this meeting. Returns the newly created tasks.
+    /// Preserves the link to a checklist line when an older action item is renamed.
+    public static func preserveActionItemOrigin(for task: TaskItem) {
+        guard task.sourceActionItemTitle == nil, let meeting = task.sourceMeeting,
+              actionItemTitles(inNotes: meeting.notes).contains(task.title) else { return }
+        task.sourceActionItemTitle = task.title
+    }
+
+    /// Turns each previously ungenerated checklist line into a task.
     @discardableResult
     public static func createActionItemsFromNotes(of meeting: Meeting, in context: ModelContext) -> [TaskItem] {
-        let existing = Set((meeting.actionItems ?? []).map(\.title))
+        let existing = Set((meeting.actionItems ?? []).map { task in
+            preserveActionItemOrigin(for: task)
+            return task.sourceActionItemTitle ?? task.title
+        })
         var seen = existing
         var created: [TaskItem] = []
         for title in actionItemTitles(inNotes: meeting.notes) where !seen.contains(title) {
             seen.insert(title)
-            created.append(addActionItem(title, to: meeting, in: context))
+            let task = addActionItem(title, to: meeting, in: context)
+            task.sourceActionItemTitle = title
+            created.append(task)
         }
         return created
     }

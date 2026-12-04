@@ -5,23 +5,30 @@ import SwiftUI
 struct TodayView: View {
     @Environment(\.modelContext) private var context
     @Query(PlanQueries.openTasks()) private var openTasks: [TaskItem]
-    @Query(PlanQueries.upcomingMeetings(limit: 20)) private var meetings: [Meeting]
-    @Query private var doneToday: [TaskItem]
+    @Query(PlanQueries.plannedMeetings()) private var meetings: [Meeting]
+    @Query(PlanQueries.completedTasks()) private var completedTasks: [TaskItem]
     @State private var showDone = false
 
-    init() {
-        _doneToday = Query(PlanQueries.tasksCompleted(since: Calendar.current.startOfDay(for: .now)))
+    var body: some View {
+        TimelineView(.everyMinute) { _ in
+            content(now: .now)
+        }
     }
 
-    var body: some View {
-        let plan = PlanQueries.today(openTasks: openTasks)
-        let live = meetings.filter { $0.endDate > .now }
-        let todayMeetings = live.filter { Calendar.current.isDateInToday($0.startDate) }
+    private func content(now: Date) -> some View {
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: now)
+        let plan = PlanQueries.today(openTasks: openTasks, now: now, calendar: calendar)
+        let live = PlanQueries.liveMeetings(meetings, now: now)
+        let todayMeetings = live.filter { calendar.isDate($0.startDate, inSameDayAs: now) }
+        let doneToday = completedTasks.filter {
+            $0.completedAt.map { calendar.isDate($0, inSameDayAs: now) } ?? false
+        }
         let nextMeeting = live.first
 
-        List {
+        return List {
             Section {
-                QuickAddField(defaultDate: Calendar.current.startOfDay(for: .now))
+                QuickAddField(defaultDate: startOfToday)
             }
 
             Section("正在做") {
@@ -32,7 +39,7 @@ struct TodayView: View {
                 }
             }
 
-            if let nextMeeting, !Calendar.current.isDateInToday(nextMeeting.startDate) {
+            if let nextMeeting, !calendar.isDate(nextMeeting.startDate, inSameDayAs: now) {
                 Section("下一次会议") {
                     NavigationLink(value: nextMeeting) { MeetingRow(meeting: nextMeeting) }
                 }
@@ -79,11 +86,7 @@ struct TodayView: View {
         }
         .navigationTitle("今日")
         .toolbar {
-            #if DEBUG
-            ToolbarItem {
-                Button("示例数据", systemImage: "wand.and.stars") { SampleData.populate(context) }
-            }
-            #endif
+            ToolbarItem { SyncStatusButton() }
             #if os(iOS)
             ToolbarItem {
                 NavigationLink { SearchView() } label: {
@@ -91,7 +94,7 @@ struct TodayView: View {
                 }
             }
             #endif
-            ToolbarItem { AddMenu(date: Calendar.current.startOfDay(for: .now)) }
+            ToolbarItem { AddMenu(date: startOfToday) }
         }
     }
 }
@@ -113,7 +116,7 @@ struct CurrentTaskCard: View {
             .onTapGesture { editing = true }
             HStack(spacing: 10) {
                 if let project = task.project { ProjectTag(project: project) }
-                if let due = task.dueDate {
+                if let due = task.dueDate(in: .current) {
                     Label("截止 \(Fmt.day(due))", systemImage: "flag").font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -123,7 +126,7 @@ struct CurrentTaskCard: View {
                 }
                 .buttonStyle(.borderedProminent)
                 Button("暂停", systemImage: "pause") {
-                    withAnimation { CurrentTaskService.pause(task) }
+                    withAnimation { try? CurrentTaskService.pause(task, in: context) }
                 }
                 .buttonStyle(.bordered)
             }
@@ -136,5 +139,6 @@ struct CurrentTaskCard: View {
 #Preview {
     NavigationStack { TodayView().appDestinations() }
         .environment(AppRouter())
+        .environment(SyncMonitor(isEnabled: false))
         .modelContainer(SampleData.makePreviewContainer())
 }

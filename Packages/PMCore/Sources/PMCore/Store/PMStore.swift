@@ -22,8 +22,20 @@ public enum PMStore {
         case inMemory
     }
 
+    private enum StoreError: LocalizedError {
+        case appGroupUnavailable
+
+        var errorDescription: String? {
+            "无法访问工作数据库所在的 App Group。请检查应用签名和 App Group 权限后重试。"
+        }
+    }
+
     public static func makeContainer(_ mode: Mode) throws -> ModelContainer {
         let configuration: ModelConfiguration
+        if mode != .inMemory,
+           FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) == nil {
+            throw StoreError.appGroupUnavailable
+        }
         switch mode {
         case .cloudKit:
             configuration = ModelConfiguration(

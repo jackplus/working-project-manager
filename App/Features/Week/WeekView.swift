@@ -12,6 +12,12 @@ struct WeekView: View {
     private var calendar: Calendar { .current }
 
     var body: some View {
+        TimelineView(.everyMinute) { _ in
+            content(now: .now)
+        }
+    }
+
+    private func content(now: Date) -> some View {
         let days = PlanQueries.weekDays(containing: anchor)
         let plans = PlanQueries.week(
             days: days,
@@ -20,7 +26,7 @@ struct WeekView: View {
         )
         let unplanned = PlanQueries.sorted(allTasks.filter { $0.isOpen && $0.planDate == nil })
 
-        List {
+        return List {
             ForEach(plans) { day in
                 Section {
                     ForEach(day.meetings) { meeting in
@@ -31,7 +37,7 @@ struct WeekView: View {
                         EmptyRow(text: "无安排")
                     }
                 } header: {
-                    dayHeader(day)
+                    dayHeader(day, now: now)
                 }
             }
 
@@ -59,16 +65,16 @@ struct WeekView: View {
             ToolbarItemGroup {
                 Button("上一周", systemImage: "chevron.left") { shift(-1) }
                 Button("本周") { anchor = .now }
-                    .disabled(calendar.isDate(anchor, equalTo: .now, toGranularity: .weekOfYear))
+                    .disabled(days.first == PlanQueries.startOfWeek(containing: now, calendar: calendar))
                 Button("下一周", systemImage: "chevron.right") { shift(1) }
             }
             ToolbarItem { AddMenu() }
         }
     }
 
-    private func dayHeader(_ day: PlanQueries.DayPlan) -> some View {
-        let isToday = calendar.isDateInToday(day.date)
-        let isPast = day.date < calendar.startOfDay(for: .now)
+    private func dayHeader(_ day: PlanQueries.DayPlan, now: Date) -> some View {
+        let isToday = calendar.isDate(day.date, inSameDayAs: now)
+        let isPast = day.date < calendar.startOfDay(for: now)
         return HStack {
             Text(Fmt.weekdayHeader(day.date))
                 .foregroundStyle(isToday ? Color.accentColor : (isPast ? .secondary : .primary))

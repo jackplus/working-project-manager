@@ -101,6 +101,56 @@ struct ServiceTests {
         #expect(try PlanQueries.nextMeeting(in: context, now: testNow)?.title == "later")
     }
 
+    @Test func pastMeetingsDoNotCrowdOutTheNextMeeting() throws {
+        for minute in 0..<25 {
+            context.insert(Meeting(title: "old", startDate: date(2026, 12, 4, 8, minute), durationMinutes: 15))
+        }
+        let next = Meeting(title: "next", startDate: date(2026, 12, 4, 11))
+        context.insert(next)
+        try context.save()
+        let meetings = try context.fetch(PlanQueries.plannedMeetings())
+        #expect(PlanQueries.liveMeetings(meetings, now: testNow).map(\.id) == [next.id])
+    }
+
+    @Test func taskDaysSurviveTimeZoneChanges() throws {
+        var losAngeles = testCalendar
+        losAngeles.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let day = date(2026, 12, 5)
+        let task = TaskItem(title: "交报告")
+        task.schedule(on: day, calendar: testCalendar)
+        task.setDueDay(day, calendar: testCalendar)
+        context.insert(task)
+        try context.save()
+
+        let fridayEvening = date(2026, 12, 5, 8)
+        let monday = PlanQueries.startOfWeek(containing: fridayEvening, calendar: losAngeles)
+        let days = PlanQueries.weekDays(containing: monday, calendar: losAngeles)
+        let week = PlanQueries.week(days: days, tasks: [task], meetings: [], calendar: losAngeles)
+        #expect(week[5].tasks.map(\.id) == [task.id])
+        #expect(losAngeles.component(.day, from: try #require(task.dueDate(in: losAngeles))) == 5)
+        #expect(PlanQueries.today(openTasks: [task], now: fridayEvening, calendar: losAngeles).today.isEmpty)
+        let saturdayInLosAngeles = date(2026, 12, 5, 20)
+        let today = PlanQueries.today(openTasks: [task], now: saturdayInLosAngeles, calendar: losAngeles)
+        #expect(today.today.map(\.id) == [task.id])
+        #expect(today.overdue.isEmpty)
+
+        task.schedule(on: day, hasTime: true, calendar: testCalendar)
+        #expect(task.scheduledDate(in: losAngeles) == day)
+        task.schedule(on: nil, calendar: testCalendar)
+        task.setDueDay(nil, calendar: testCalendar)
+        #expect(task.planDate(in: losAngeles) == nil)
+    }
+
+    @Test func mondayWeekBoundaryIgnoresSystemFirstWeekday() {
+        var calendar = testCalendar
+        calendar.firstWeekday = 1
+        let sunday = date(2026, 12, 6)
+        let monday = date(2026, 12, 7)
+        #expect(calendar.isDate(sunday, equalTo: monday, toGranularity: .weekOfYear))
+        #expect(PlanQueries.startOfWeek(containing: sunday, calendar: calendar) == date(2026, 11, 30))
+        #expect(PlanQueries.startOfWeek(containing: monday, calendar: calendar) == monday)
+    }
+
     // MARK: Current task
 
     @Test func onlyOneCurrentTask() throws {
@@ -116,6 +166,56 @@ struct ServiceTests {
         let next = try CurrentTaskService.complete(b, in: context, now: testNow, calendar: testCalendar)
         #expect(b.status == .done && !b.isCurrent && b.completedAt == testNow)
         #expect(next?.title == "a")
+    }
+
+    @Test func mergedCurrentTasksHaveOneWinnerAndKeepOtherTasksVisible() throws {
+        let winner = TaskItem(title: "Mac")
+        let scheduled = TaskItem(title: "iPhone", scheduledDate: testNow)
+        let inbox = TaskItem(title: "offline")
+        winner.id = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1))
+        scheduled.id = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2))
+        let tasks = [scheduled, inbox, winner]
+        for task in tasks {
+            context.insert(task)
+            task.status = .doing
+            task.isCurrent = true
+            task.currentStartedAt = task === inbox ? testNow.addingTimeInterval(-60) : testNow
+        }
+        scheduled.updatedAt = testNow.addingTimeInterval(60)
+        try context.save()
+
+        #expect(try CurrentTaskService.current(in: context)?.id == winner.id)
+        let day = PlanQueries.today(openTasks: tasks, now: testNow, calendar: testCalendar)
+        #expect(day.current?.id == winner.id)
+        #expect(day.today.map(\.id) == [scheduled.id])
+        #expect(PlanQueries.inbox(openTasks: tasks).map(\.id) == [inbox.id])
+        try CurrentTaskService.pause(winner, in: context)
+        #expect(try CurrentTaskService.current(in: context) == nil)
+        #expect(tasks.allSatisfy { $0.status == .todo && !$0.isCurrent })
+    }
+
+    @Test func staleEditorAppliesOnlyChangedFields() throws {
+        struct Fields {
+            var title: String
+            var status: TaskStatus
+            var notes: String
+        }
+        let task = TaskItem(title: "原始标题", notes: "旧备注")
+        context.insert(task)
+        let original = Fields(title: task.title, status: task.status, notes: task.notes)
+        var draft = original
+        draft.title = "更新标题"
+        task.notes = "另一端更新的备注"
+        task.status = .done
+        let completion = task.completedAt
+        var changes = EditChanges(task, original: original, draft: draft)
+        changes.apply(\.title, to: \.title)
+        changes.apply(\.status, to: \.status)
+        changes.apply(\.notes, to: \.notes)
+        #expect(changes.hasChanges)
+        #expect(task.title == "更新标题")
+        #expect(task.notes == "另一端更新的备注")
+        #expect(task.status == .done && task.completedAt == completion)
     }
 
     // MARK: Meetings
@@ -138,6 +238,11 @@ struct ServiceTests {
         try context.save()
         // Running again does not duplicate.
         #expect(MeetingService.createActionItemsFromNotes(of: m, in: context).isEmpty)
+        created[0].title = "周五前出两版配色"
+        created[0].status = .done
+        try context.save()
+        #expect(MeetingService.createActionItemsFromNotes(of: m, in: context).isEmpty)
+        #expect(m.actionItems?.count == 3)
     }
 
     // MARK: Quick entry commit
@@ -176,6 +281,22 @@ struct ServiceTests {
             parser.parse("补充单元测试", now: testNow), in: context, defaultProject: p, now: testNow
         ) else { Issue.record("expected task"); return }
         #expect(inProject.project === p)
+
+        let invalid = parser.parse("2月30日 开会", now: testNow)
+        #expect(throws: QuickEntryError.invalidDate("2月30日")) {
+            try QuickEntryService.commit(invalid, in: context, now: testNow, calendar: testCalendar)
+        }
+        var corrected = invalid
+        corrected.invalidDate = nil
+        corrected.date = date(2026, 12, 5)
+        #expect(QuickEntryService.meetingStart(for: corrected, now: testNow, calendar: testCalendar) == date(2026, 12, 5, 10))
+        corrected.kind = .task
+        corrected.title = "准备会议资料"
+        guard case .task(let correctedTask) = try QuickEntryService.commit(
+            corrected, in: context, now: testNow, calendar: testCalendar
+        ) else { Issue.record("expected corrected task"); return }
+        #expect(correctedTask.title == "准备会议资料")
+        #expect(correctedTask.scheduledDate(in: testCalendar) == date(2026, 12, 5))
     }
 
     @Test func sampleDataPopulates() throws {

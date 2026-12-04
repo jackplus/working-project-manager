@@ -4,7 +4,7 @@ import SwiftData
 /// Result of parsing a one-line quick entry such as
 /// `明天下午3点 和张三对齐需求 #Alpha !高`.
 public struct QuickEntry: Equatable, Sendable {
-    public enum Kind: Sendable, Equatable { case task, meeting, progressLog }
+    public enum Kind: Sendable, CaseIterable { case task, meeting, progressLog }
 
     public var kind: Kind
     public var title: String
@@ -13,6 +13,7 @@ public struct QuickEntry: Equatable, Sendable {
     public var hasTime: Bool
     public var projectName: String?
     public var priority: Priority?
+    public var invalidDate: String? = nil
 }
 
 /// Lightweight rule-based parser.
@@ -34,7 +35,7 @@ public struct QuickEntryParser: Sendable {
 
     static let meetingKeywords = [
         "会议", "开会", "沟通", "对齐", "约谈", "面谈", "评审", "复盘", "周会", "例会", "站会", "碰头",
-        "1on1", "1:1", "meeting", "sync", "call",
+        "1on1", "1:1",
     ]
     static let logPrefixes = ["进展:", "进展：", "进展 ", "log:", "Log:"]
 
@@ -71,11 +72,13 @@ public struct QuickEntryParser: Sendable {
         // day
         let startOfToday = calendar.startOfDay(for: now)
         var day: Date?
+        var invalidDate: String?
         var impliedEvening = false
-        if let (parsedDay, evening, rest) = parseDay(in: text, startOfToday: startOfToday) {
-            day = parsedDay
-            impliedEvening = evening
-            text = rest
+        if let result = parseDay(in: text, startOfToday: startOfToday) {
+            day = result.date
+            invalidDate = result.invalid
+            impliedEvening = result.evening
+            text = result.rest
         }
 
         // time
@@ -87,7 +90,9 @@ public struct QuickEntryParser: Sendable {
 
         var date: Date?
         var hasTime = false
-        if day != nil || time != nil {
+        if invalidDate != nil {
+            date = nil
+        } else if day != nil || time != nil {
             let base = day ?? startOfToday
             if let time {
                 date = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: base)
@@ -106,11 +111,8 @@ public struct QuickEntryParser: Sendable {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
 
-        if kind == .task {
-            let lower = title.lowercased()
-            if Self.meetingKeywords.contains(where: { lower.contains($0.lowercased()) }) {
-                kind = .meeting
-            }
+        if kind == .task, Self.looksLikeMeeting(title) {
+            kind = .meeting
         }
 
         return QuickEntry(
@@ -119,13 +121,25 @@ public struct QuickEntryParser: Sendable {
             date: date,
             hasTime: hasTime,
             projectName: projectName,
-            priority: priority
+            priority: priority,
+            invalidDate: invalidDate
         )
+    }
+
+    private static func looksLikeMeeting(_ title: String) -> Bool {
+        let taskPrefix = #"^(?:(?:请|先|帮我)\s*)?(整理|准备|撰写|写|记录|发送|发|查看|阅读|总结|更新|提交|修复|实现|取消|预约)"#
+        if firstMatch(taskPrefix, in: title) != nil { return false }
+        let englishTaskPrefix = #"^(prepare|write|review|send|summarize|fix|implement|cancel|schedule)\b"#
+        if firstMatch(englishTaskPrefix, in: title, options: .caseInsensitive) != nil { return false }
+        return meetingKeywords.contains(where: { title.contains($0) })
+            || firstMatch(#"\b(meeting|sync|call)\b"#, in: title, options: .caseInsensitive) != nil
     }
 
     // MARK: Day
 
-    private func parseDay(in text: String, startOfToday: Date) -> (Date, Bool, String)? {
+    private func parseDay(
+        in text: String, startOfToday: Date
+    ) -> (date: Date?, evening: Bool, rest: String, invalid: String?)? {
         // relative words
         if let m = Self.firstMatch(#"(大后天|后天|明天|明日|明晚|今天|今日|今晚)"#, in: text) {
             let word = m.groups[0] ?? ""
@@ -136,7 +150,7 @@ public struct QuickEntryParser: Sendable {
             default: 0
             }
             let evening = word.hasSuffix("晚")
-            return (add(days: offset, to: startOfToday), evening, m.removing(from: text))
+            return (add(days: offset, to: startOfToday), evening, m.removing(from: text), nil)
         }
 
         // weekdays: 周三 / 本周五 / 下周一 / 下下周二 / 星期日
@@ -150,33 +164,52 @@ public struct QuickEntryParser: Sendable {
             case "这", "本": break
             default: if date < startOfToday { date = add(days: 7, to: date) }
             }
-            return (date, false, m.removing(from: text))
+            return (date, false, m.removing(from: text), nil)
         }
 
         let year = calendar.component(.year, from: startOfToday)
+        func result(_ match: Match, date: Date?) -> (Date?, Bool, String, String?) {
+            let invalid = date == nil ? (text as NSString).substring(with: match.range) : nil
+            return (date, false, match.removing(from: text), invalid)
+        }
+
+        // Explicit years are fixed, including when the date is already in the past.
+        if let m = Self.firstMatch(#"(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?![\d/])"#, in: text) {
+            return result(m, date: exactDate(
+                year: Int(m.groups[0] ?? "") ?? 0,
+                month: Int(m.groups[1] ?? "") ?? 0,
+                day: Int(m.groups[2] ?? "") ?? 0
+            ))
+        }
 
         // 12月25日 / 12月25号 / 12/25
-        if let m = Self.firstMatch(#"(\d{1,2})月(\d{1,2})[日号]?|(?<![\d:：])(\d{1,2})/(\d{1,2})(?![\d/])"#, in: text) {
+        if let m = Self.firstMatch(#"(?<!\d)(\d{1,2})月(\d{1,2})[日号]?|(?<![\d/:：])(\d{1,2})/(\d{1,2})(?![\d/])"#, in: text) {
             let month = Int(m.groups[0] ?? m.groups[2] ?? "") ?? 0
             let dayOfMonth = Int(m.groups[1] ?? m.groups[3] ?? "") ?? 0
-            if var date = calendar.date(from: DateComponents(year: year, month: month, day: dayOfMonth)) {
-                if date < startOfToday {
-                    date = calendar.date(from: DateComponents(year: year + 1, month: month, day: dayOfMonth)) ?? date
-                }
-                return (date, false, m.removing(from: text))
-            }
+            let date = (year...year + 8).lazy
+                .compactMap { exactDate(year: $0, month: month, day: dayOfMonth) }
+                .first { $0 >= startOfToday }
+            return result(m, date: date)
         }
 
         // 25号
         if let m = Self.firstMatch(#"(?<!\d)(\d{1,2})号"#, in: text), let d = Int(m.groups[0] ?? "") {
-            var comps = calendar.dateComponents([.year, .month], from: startOfToday)
-            comps.day = d
-            if var date = calendar.date(from: comps) {
-                if date < startOfToday { date = calendar.date(byAdding: .month, value: 1, to: date) ?? date }
-                return (date, false, m.removing(from: text))
-            }
+            let monthStart = calendar.dateInterval(of: .month, for: startOfToday)?.start ?? startOfToday
+            let date = (0..<12).lazy.compactMap { offset -> Date? in
+                guard let month = calendar.date(byAdding: .month, value: offset, to: monthStart) else { return nil }
+                return exactDate(year: calendar.component(.year, from: month),
+                                 month: calendar.component(.month, from: month), day: d)
+            }.first { $0 >= startOfToday }
+            return result(m, date: date)
         }
         return nil
+    }
+
+    private func exactDate(year: Int, month: Int, day: Int) -> Date? {
+        let requested = DateComponents(year: year, month: month, day: day)
+        guard year > 0, let date = calendar.date(from: requested),
+              calendar.dateComponents([.year, .month, .day], from: date) == requested else { return nil }
+        return date
     }
 
     // MARK: Time
@@ -298,6 +331,7 @@ public enum QuickEntryError: Error, Equatable {
     case emptyTitle
     /// A progress log needs a project (`#项目名`).
     case projectRequired
+    case invalidDate(String)
 }
 
 public enum QuickEntryResult {
@@ -323,7 +357,8 @@ public enum QuickEntryService {
         now: Date = Date(),
         calendar: Calendar = .current
     ) throws -> QuickEntryResult {
-        var title = entry.title
+        if let invalidDate = entry.invalidDate { throw QuickEntryError.invalidDate(invalidDate) }
+        var title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw QuickEntryError.emptyTitle }
 
         var project: Project? = defaultProject
@@ -338,15 +373,14 @@ public enum QuickEntryService {
             let task = TaskItem(
                 title: title,
                 priority: entry.priority ?? .medium,
-                scheduledDate: entry.date,
                 project: project
             )
+            task.schedule(on: entry.date, hasTime: entry.hasTime, calendar: calendar)
             context.insert(task)
             return .task(task)
 
         case .meeting:
-            let start = entry.date.map { entry.hasTime ? $0 : calendar.date(bySettingHour: 10, minute: 0, second: 0, of: $0)! }
-                ?? nextFullHour(after: now, calendar: calendar)
+            let start = meetingStart(for: entry, now: now, calendar: calendar)
             let meeting = Meeting(title: title, startDate: start, project: project)
             context.insert(meeting)
             return .meeting(meeting)
@@ -358,6 +392,17 @@ public enum QuickEntryService {
             project.touch()
             return .progressLog(log)
         }
+    }
+
+    public static func meetingStart(
+        for entry: QuickEntry, now: Date = Date(), calendar: Calendar = .current
+    ) -> Date {
+        guard let date = entry.date else { return nextFullHour(after: now, calendar: calendar) }
+        if entry.hasTime { return date }
+        let morning = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: date) ?? date
+        return calendar.isDate(date, inSameDayAs: now) && morning < now
+            ? nextFullHour(after: now, calendar: calendar)
+            : morning
     }
 
     static func nextFullHour(after date: Date, calendar: Calendar) -> Date {

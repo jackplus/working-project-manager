@@ -56,6 +56,28 @@ struct QuickEntryParserTests {
         #expect(parse("1号 交房租").date == date(2027, 1, 1))
     }
 
+    @Test func impossibleDatesDoNotRollOver() {
+        for input in ["2月30日 开会", "2/30 开会", "2027-02-29 开会", "32号 开会"] {
+            let entry = parse(input)
+            #expect(entry.invalidDate != nil)
+            #expect(entry.date == nil)
+            #expect(entry.title == "开会")
+        }
+        #expect(parse("2月29日 提交").date == date(2028, 2, 29))
+        #expect(parse("2028-02-29 提交").date == date(2028, 2, 29))
+        let february = parser.parse("31号 提交", now: date(2027, 2, 1))
+        #expect(february.date == date(2027, 3, 31))
+    }
+
+    @Test func meetingTermsInsideTaskTitlesDoNotCreateMeetings() {
+        #expect(parse("整理会议纪要").kind == .task)
+        #expect(parse("准备客户评审材料").kind == .task)
+        #expect(parse("Fix callback timeout").kind == .task)
+        #expect(parse("Async rendering").kind == .task)
+        #expect(parse("明天下午3点 和张三对齐需求").kind == .meeting)
+        #expect(parse("Project sync").kind == .meeting)
+    }
+
     @Test func times() {
         #expect(parse("3:30 写文档").date == date(2026, 12, 4, 15, 30))
         #expect(parse("上午10点 写文档").date == date(2026, 12, 4, 10, 0))

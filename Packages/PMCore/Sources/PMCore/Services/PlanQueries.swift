@@ -18,35 +18,24 @@ public enum PlanQueries {
         )
     }
 
-    public static func tasksCompleted(since start: Date) -> FetchDescriptor<TaskItem> {
+    public static func completedTasks() -> FetchDescriptor<TaskItem> {
         let done = TaskStatus.done.rawValue
-        let distantPast = Date.distantPast
         return FetchDescriptor(
-            predicate: #Predicate { $0.statusRaw == done && ($0.completedAt ?? distantPast) >= start },
+            predicate: #Predicate { $0.statusRaw == done },
             sortBy: [SortDescriptor(\.completedAt, order: .reverse)]
         )
     }
 
-    public static func currentTask() -> FetchDescriptor<TaskItem> {
-        var descriptor = FetchDescriptor<TaskItem>(
-            predicate: #Predicate { $0.isCurrent == true },
-            sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]
-        )
-        descriptor.fetchLimit = 1
-        return descriptor
+    public static func currentTasks() -> FetchDescriptor<TaskItem> {
+        FetchDescriptor(predicate: #Predicate { $0.isCurrent == true })
     }
 
-    /// Planned meetings that have not ended yet, soonest first.
-    public static func upcomingMeetings(after now: Date = Date(), limit: Int? = nil) -> FetchDescriptor<Meeting> {
+    public static func plannedMeetings() -> FetchDescriptor<Meeting> {
         let planned = MeetingStatus.planned.rawValue
-        // Keep meetings that started up to 4h ago so an in-progress meeting stays visible.
-        let threshold = now.addingTimeInterval(-4 * 3600)
-        var descriptor = FetchDescriptor<Meeting>(
-            predicate: #Predicate { $0.statusRaw == planned && $0.startDate >= threshold },
+        return FetchDescriptor(
+            predicate: #Predicate { $0.statusRaw == planned },
             sortBy: [SortDescriptor(\.startDate)]
         )
-        descriptor.fetchLimit = limit
-        return descriptor
     }
 
     public static func meetings(from start: Date, to end: Date) -> FetchDescriptor<Meeting> {
@@ -68,7 +57,12 @@ public enum PlanQueries {
 
     /// The next meeting that has not ended yet.
     public static func nextMeeting(in context: ModelContext, now: Date = Date()) throws -> Meeting? {
-        try context.fetch(upcomingMeetings(after: now)).first { $0.endDate > now }
+        try context.fetch(plannedMeetings()).first { $0.endDate > now }
+    }
+
+    /// Filters meetings already sorted by start time.
+    public static func liveMeetings(_ meetings: [Meeting], now: Date) -> [Meeting] {
+        meetings.filter { $0.status == .planned && $0.endDate > now }
     }
 
     // MARK: In-memory planning
@@ -94,31 +88,36 @@ public enum PlanQueries {
         let endOfToday = calendar.date(byAdding: .day, value: 1, to: startOfToday)!
         var overdue: [TaskItem] = []
         var today: [TaskItem] = []
-        for task in openTasks where task.isOpen && !task.isCurrent {
-            if let due = task.dueDate, due < startOfToday {
+        let current = CurrentTaskService.rankedCandidates(openTasks).first
+        for task in openTasks where task.isOpen && task.id != current?.id {
+            if let due = task.dueDate(in: calendar), due < startOfToday {
                 overdue.append(task)
-            } else if let scheduled = task.scheduledDate, scheduled < endOfToday {
+            } else if let scheduled = task.scheduledDate(in: calendar), scheduled < endOfToday {
                 today.append(task)
-            } else if let due = task.dueDate, due < endOfToday {
+            } else if let due = task.dueDate(in: calendar), due < endOfToday {
                 today.append(task)
             }
         }
-        let current = openTasks.first { $0.isCurrent && $0.isOpen }
-        return TodayPlan(current: current, overdue: sorted(overdue), today: sorted(today))
+        return TodayPlan(current: current, overdue: sorted(overdue, calendar: calendar), today: sorted(today, calendar: calendar))
     }
 
     /// Open tasks with no project and no date (excluding the one being worked on).
     public static func inbox(openTasks: [TaskItem]) -> [TaskItem] {
-        openTasks.filter { $0.isOpen && !$0.isCurrent && $0.isInInbox }
+        let current = CurrentTaskService.rankedCandidates(openTasks).first
+        return openTasks.filter { $0.isOpen && $0.id != current?.id && $0.isInInbox }
             .sorted { $0.createdAt > $1.createdAt }
     }
 
     /// The 7 days of the (Monday-based) week containing `date`.
     public static func weekDays(containing date: Date, calendar: Calendar = .current) -> [Date] {
+        let start = startOfWeek(containing: date, calendar: calendar)
+        return (0..<7).map { calendar.date(byAdding: .day, value: $0, to: start)! }
+    }
+
+    public static func startOfWeek(containing date: Date, calendar: Calendar = .current) -> Date {
         var calendar = calendar
         calendar.firstWeekday = 2
-        let start = calendar.dateInterval(of: .weekOfYear, for: date)!.start
-        return (0..<7).map { calendar.date(byAdding: .day, value: $0, to: start)! }
+        return calendar.dateInterval(of: .weekOfYear, for: date)!.start
     }
 
     /// Groups tasks and meetings onto the given days by their plan date.
@@ -128,13 +127,14 @@ public enum PlanQueries {
         meetings: [Meeting],
         calendar: Calendar = .current
     ) -> [DayPlan] {
-        days.map { day in
+        let current = CurrentTaskService.rankedCandidates(tasks).first
+        return days.map { day in
             DayPlan(
                 date: day,
                 tasks: sorted(tasks.filter { task in
-                    guard let date = task.planDate else { return false }
+                    guard let date = task.planDate(in: calendar) else { return false }
                     return calendar.isDate(date, inSameDayAs: day)
-                }),
+                }, calendar: calendar, current: current),
                 meetings: meetings
                     .filter { $0.status != .cancelled && calendar.isDate($0.startDate, inSameDayAs: day) }
                     .sorted { $0.startDate < $1.startDate }
@@ -143,12 +143,18 @@ public enum PlanQueries {
     }
 
     /// Current first, then higher priority, then earlier date, then manual order.
-    public static func sorted(_ tasks: [TaskItem]) -> [TaskItem] {
+    public static func sorted(_ tasks: [TaskItem], calendar: Calendar = .current) -> [TaskItem] {
+        sorted(tasks, calendar: calendar, current: CurrentTaskService.rankedCandidates(tasks).first)
+    }
+
+    private static func sorted(_ tasks: [TaskItem], calendar: Calendar, current: TaskItem?) -> [TaskItem] {
         tasks.sorted { a, b in
-            if a.isCurrent != b.isCurrent { return a.isCurrent }
+            let aCurrent = a.id == current?.id
+            let bCurrent = b.id == current?.id
+            if aCurrent != bCurrent { return aCurrent }
             if a.priority != b.priority { return a.priority > b.priority }
-            let da = a.planDate ?? .distantFuture
-            let db = b.planDate ?? .distantFuture
+            let da = a.planDate(in: calendar) ?? .distantFuture
+            let db = b.planDate(in: calendar) ?? .distantFuture
             if da != db { return da < db }
             if a.sortIndex != b.sortIndex { return a.sortIndex < b.sortIndex }
             return a.createdAt < b.createdAt

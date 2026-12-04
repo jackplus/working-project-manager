@@ -1,13 +1,13 @@
 # working PM
 
-个人工作 / 项目管理工具，iPhone + Mac 双端，通过 iCloud（CloudKit 私有库）同步。
+个人工作 / 项目管理工具，支持 iPhone 和 Mac。当前版本将数据保存在各设备上，iCloud 同步待真机验证后启用。
 
 - **今日**：正在做的任务、下一次会议、逾期与今日计划、今日已完成
 - **本周**：按天汇总任务和会议，待安排任务一键「安排到」某天
 - **项目**：进度、里程碑、任务、关联会议、进展日志
 - **会议**：下一次会议卡片、议题与纪要，纪要中的 `- [ ] xxx` 一键生成行动项
 - **收件箱**：先记下来，稍后分配项目或日期
-- **快速添加**：`明天下午3点 和张三对齐需求 #项目 !高` 自动识别时间、项目、优先级和类型
+- **快速添加**：`明天下午3点 和张三对齐需求 #项目 !高` 自动识别时间、项目、优先级和类型，可在添加前修改
 
 ## 技术栈
 
@@ -28,7 +28,7 @@ open WorkingPM.xcodeproj                    # 用自己的开发者账号签名�
 swift test --package-path Packages/PMCore   # 核心逻辑单元测试
 ```
 
-模拟器命令行构建需要签名（App Group 权限缺失时 SwiftData 会直接崩溃），可用 ad-hoc 签名：
+模拟器命令行构建需要签名，以便访问 App Group 数据库。可用 ad-hoc 签名：
 
 ```bash
 xcodebuild -scheme WorkingPM -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
@@ -41,3 +41,31 @@ Debug 构建支持启动参数：`-seedSampleData YES`（空库时填充示例�
 ## CloudKit 模型约束
 
 所有属性可选或有默认值；不用 `@Attribute(.unique)`；关系全部可选，排序用 `sortIndex`；上线后 schema 只做增量修改。
+
+## iCloud 同步（阶段 3）
+
+同步默认开启：SwiftData 通过 CloudKit **私有数据库**（`iCloud.com.tedji.workingpm`）在同一 Apple ID 的设备间同步。
+设置页（iPhone：今日页右上角云朵图标；Mac：⌘,）显示 iCloud 账户状态、同步状态和同步记录，并可导出 JSON 备份 / Markdown 报告。
+
+### 首次签名与配置（只需一次）
+
+1. Xcode → Settings → Accounts 添加开发者账号（Team `Y382F52F3K`）。
+2. 打开 `WorkingPM.xcodeproj` → target WorkingPM → Signing & Capabilities，确认 Team 已选中、iCloud（CloudKit，容器 `iCloud.com.tedji.workingpm`）和 App Groups（`group.com.tedji.workingpm`）无红色报错；首次构建时 Xcode 会自动在开发者后台注册 App ID、App Group 和 iCloud 容器。
+3. 在 Scheme → Run → Arguments 临时加 `-initCloudKitSchema YES`，在 Mac 上运行一次，把完整 schema 推送到 CloudKit **开发环境**，之后去掉该参数。
+4. 分别运行到「My Mac」和 iPhone（两台设备登录同一 iCloud 账户，iPhone 需开启开发者模式）。
+
+### 双设备验证清单
+
+- [ ] 两端设置页均显示「iCloud 已登录」，同步记录出现「初始化 / 上传 / 下载」成功条目
+- [ ] iPhone 新建任务 → Mac 上几十秒内出现（Mac 在前台时更快）；反向同样
+- [ ] 修改、完成、删除任务/会议/项目都能同步；会议行动项与项目关联正确
+- [ ] 两端分别「开始做」不同任务后同步，最终只保留一个「正在做」
+- [ ] iPhone 开飞行模式修改数据 → 关闭飞行模式后自动上传
+- [ ] 导出 JSON 备份与 Markdown 报告可打开
+
+### 发布前
+
+CloudKit Console（icloud.developer.apple.com）→ 容器 → Schema → **Deploy Schema Changes to Production**。
+TestFlight / App Store 版本只读取生产环境 schema；部署后字段只能新增，不能删除或改类型。
+
+Debug 启动参数补充：`-disableCloudSync YES`（本次运行只用本地数据库；`-seedSampleData` 仅在此模式下生效，避免示例数据同步到 iCloud）、`-initCloudKitSchema YES`、`-debugScreen settings`。

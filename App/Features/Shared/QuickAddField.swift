@@ -14,11 +14,14 @@ struct QuickAddField: View {
 
     @State private var text = ""
     @State private var error: String?
+    @State private var correctedEntry: QuickEntry?
+    @State private var reviewing = false
     @FocusState private var focused: Bool
 
     private let parser = QuickEntryParser()
 
     var body: some View {
+        let entry = entry
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle.fill").foregroundStyle(Color.accentColor)
@@ -27,12 +30,27 @@ struct QuickAddField: View {
                     .focused($focused)
                     .submitLabel(.done)
                     .onSubmit(commit)
-                    .onChange(of: text) { error = nil }
+                    .onChange(of: text) {
+                        error = nil
+                        correctedEntry = nil
+                    }
             }
-            if let error {
+            if let error = error ?? entry.invalidDate.map({ "无效日期：\($0)" }) {
                 Text(error).font(.caption).foregroundStyle(.red)
-            } else if !trimmed.isEmpty {
-                Text(preview).font(.caption).foregroundStyle(.secondary)
+            }
+            if !trimmed.isEmpty {
+                HStack {
+                    Text(preview(for: entry)).foregroundStyle(.secondary)
+                    Button("修改", systemImage: "pencil") { reviewing = true }
+                        .buttonStyle(.borderless)
+                }
+                .font(.caption)
+            }
+        }
+        .sheet(isPresented: $reviewing) {
+            QuickEntryReview(entry: entry) {
+                correctedEntry = $0
+                error = nil
             }
         }
     }
@@ -40,17 +58,21 @@ struct QuickAddField: View {
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var entry: QuickEntry {
+        if let correctedEntry { return correctedEntry }
         var entry = parser.parse(trimmed)
-        if entry.date == nil, let defaultDate, entry.kind != .progressLog {
+        if entry.date == nil, entry.invalidDate == nil, let defaultDate, entry.kind == .task {
             entry.date = defaultDate
         }
         return entry
     }
 
-    private var preview: String {
-        let e = entry
-        var parts: [String] = [kindTitle(e.kind)]
-        if let date = e.date { parts.append(e.hasTime ? Fmt.dayTime(date) : Fmt.day(date)) }
+    private func preview(for e: QuickEntry) -> String {
+        var parts: [String] = [e.kind.title]
+        if e.kind == .meeting, e.invalidDate == nil {
+            parts.append(Fmt.dayTime(QuickEntryService.meetingStart(for: e)))
+        } else if let date = e.date {
+            parts.append(e.hasTime ? Fmt.dayTime(date) : Fmt.day(date))
+        }
         if let name = e.projectName { parts.append("#\(name)") }
         else if let defaultProject { parts.append("#\(defaultProject.name)") }
         if let p = e.priority { parts.append("优先级\(p.title)") }
@@ -58,26 +80,79 @@ struct QuickAddField: View {
         return "回车添加 → " + parts.joined(separator: " · ")
     }
 
-    private func kindTitle(_ kind: QuickEntry.Kind) -> String {
-        switch kind {
-        case .task: "任务"
-        case .meeting: "会议"
-        case .progressLog: "进展"
-        }
-    }
-
     private func commit() {
         guard !trimmed.isEmpty else { return }
         do {
             try QuickEntryService.commit(entry, in: context, defaultProject: defaultProject)
             text = ""
+            correctedEntry = nil
             focused = true
         } catch QuickEntryError.projectRequired {
             error = "记录进展需要指定项目，例如：进展: 完成登录 #项目名"
         } catch QuickEntryError.emptyTitle {
             error = "请输入内容"
+        } catch let QuickEntryError.invalidDate(value) {
+            error = "无效日期：\(value)。请修改后再添加。"
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct QuickEntryReview: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var entry: QuickEntry
+    let onApply: (QuickEntry) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("标题", text: $entry.title)
+                Picker("类型", selection: $entry.kind) {
+                    ForEach(QuickEntry.Kind.allCases, id: \.self) { kind in
+                        Text(kind.title).tag(kind)
+                    }
+                }
+                if let invalidDate = entry.invalidDate {
+                    Text("无效日期：\(invalidDate)").foregroundStyle(.red)
+                    Button("清除无效日期") {
+                        entry.date = nil
+                        entry.hasTime = false
+                        entry.invalidDate = nil
+                    }
+                }
+                if entry.date != nil {
+                    Toggle("指定时间", isOn: $entry.hasTime)
+                }
+                OptionalDateRow(title: "日期", date: $entry.date, includesTime: entry.hasTime)
+                    .onChange(of: entry.date) {
+                        if entry.date != nil { entry.invalidDate = nil }
+                        else { entry.hasTime = false }
+                    }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("修改快速添加")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("应用") {
+                        onApply(entry)
+                        dismiss()
+                    }
+                    .disabled(entry.invalidDate != nil || entry.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .macSheetFrame(height: 360)
+    }
+}
+
+private extension QuickEntry.Kind {
+    var title: String {
+        switch self {
+        case .task: "任务"
+        case .meeting: "会议"
+        case .progressLog: "进展"
         }
     }
 }

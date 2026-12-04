@@ -5,9 +5,12 @@ import SwiftUI
 /// Task row with completion toggle, tap-to-edit, swipe actions and a context menu.
 struct TaskRow: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.currentTaskID) private var currentTaskID
     let task: TaskItem
     var showProject = true
     @State private var editing = false
+
+    private var isCurrent: Bool { task.id == currentTaskID }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -51,9 +54,9 @@ struct TaskRow: View {
 
     @ViewBuilder private var meta: some View {
         let items = metaItems
-        if !items.isEmpty || (showProject && task.project != nil) {
+        if isCurrent || !items.isEmpty || (showProject && task.project != nil) {
             HStack(spacing: 8) {
-                if task.isCurrent {
+                if isCurrent {
                     Label("正在做", systemImage: "play.fill").foregroundStyle(Color.accentColor)
                 }
                 if showProject, let project = task.project { ProjectTag(project: project) }
@@ -71,10 +74,10 @@ struct TaskRow: View {
 
     private var metaItems: [MetaItem] {
         var items: [MetaItem] = []
-        if let scheduled = task.scheduledDate, task.isOpen {
+        if let scheduled = task.scheduledDate(in: .current), task.isOpen {
             items.append(.init(text: Fmt.dayMaybeTime(scheduled), icon: "calendar", color: .secondary))
         }
-        if let due = task.dueDate, task.isOpen {
+        if let due = task.dueDate(in: .current), task.isOpen {
             let overdue = due < Calendar.current.startOfDay(for: .now)
             items.append(.init(text: "截止 \(Fmt.day(due))", icon: "flag", color: overdue ? .red : .secondary))
         }
@@ -105,8 +108,8 @@ struct TaskRow: View {
     }
 
     @ViewBuilder private var currentButton: some View {
-        if task.isCurrent {
-            Button("暂停", systemImage: "pause") { CurrentTaskService.pause(task) }
+        if isCurrent {
+            Button("暂停", systemImage: "pause") { try? CurrentTaskService.pause(task, in: context) }
         } else {
             Button("开始做", systemImage: "play") { try? CurrentTaskService.start(task, in: context) }
         }
@@ -122,7 +125,7 @@ struct TaskRow: View {
                     Button(dayLabel(offset)) { schedule(daysFromToday: offset) }
                 }
                 Divider()
-                Button("清除计划日期") { task.scheduledDate = nil; task.touch() }
+                Button("清除计划日期") { task.schedule(on: nil) }
             }
         }
         Divider()
@@ -135,8 +138,7 @@ struct TaskRow: View {
 
     private func schedule(daysFromToday offset: Int) {
         let today = Calendar.current.startOfDay(for: .now)
-        task.scheduledDate = Calendar.current.date(byAdding: .day, value: offset, to: today)
-        task.touch()
+        task.schedule(on: Calendar.current.date(byAdding: .day, value: offset, to: today))
     }
 
     private func toggleDone() {

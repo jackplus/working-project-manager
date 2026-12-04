@@ -2,6 +2,10 @@ import PMCore
 import SwiftData
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var currentTaskID: UUID?
+}
+
 /// Bottom tab bar on iPhone, sidebar on Mac — one code path via `.sidebarAdaptable`.
 struct RootView: View {
     @Environment(AppRouter.self) private var router
@@ -9,6 +13,7 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var router = router
+        let currentCandidates = CurrentTaskService.rankedCandidates(openTasks)
         let inboxCount = PlanQueries.inbox(openTasks: openTasks).count
 
         TabView(selection: $router.tab) {
@@ -36,6 +41,10 @@ struct RootView: View {
             #endif
         }
         .tabViewStyle(.sidebarAdaptable)
+        .environment(\.currentTaskID, currentCandidates.first?.id)
+        .onChange(of: currentCandidates.map(\.id), initial: true) {
+            CurrentTaskService.reconcile(currentCandidates)
+        }
         .sheet(item: $router.newItem) { item in
             switch item {
             case let .task(project, date): TaskEditor(project: project, date: date)
@@ -69,6 +78,8 @@ struct DebugScreenView: View {
             MeetingEditor(meeting: meetings.first)
         case "projectEditor":
             ProjectEditor(project: projects.first)
+        case "settings":
+            SettingsView()
         default:
             Text("Unknown debug screen \(screen.id)")
         }
@@ -92,5 +103,6 @@ extension View {
 #Preview {
     RootView()
         .environment(AppRouter())
+        .environment(SyncMonitor(isEnabled: false))
         .modelContainer(SampleData.makePreviewContainer())
 }

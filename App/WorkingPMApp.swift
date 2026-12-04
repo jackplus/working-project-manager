@@ -4,22 +4,36 @@ import SwiftUI
 
 @main
 struct WorkingPMApp: App {
-    let container = AppContainer.make()
+    @State private var store = Result { try AppContainer.make() }
     @State private var router = AppRouter()
+    @State private var sync = SyncMonitor(isEnabled: AppContainer.syncEnabled)
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(router)
+            switch store {
+            case let .success(container):
+                RootView()
+                    .environment(router)
+                    .environment(sync)
+                    .modelContainer(container)
                 #if DEBUG
-                .task { await DebugLaunch.apply(router: router, context: container.mainContext) }
+                    .task { await DebugLaunch.apply(router: router, context: container.mainContext) }
                 #endif
+            case let .failure(error):
+                ContentUnavailableView {
+                    Label("无法打开工作数据库", systemImage: "externaldrive.badge.exclamationmark")
+                } description: {
+                    Text(error.localizedDescription)
+                } actions: {
+                    Button("重试") { store = Result { try AppContainer.make() } }
+                }
+            }
         }
-        .modelContainer(container)
         #if os(macOS)
         .defaultSize(width: 1100, height: 720)
         #endif
         .commands {
+            SidebarCommands()
             CommandGroup(replacing: .newItem) {
                 Button("新建任务") { router.newItem = .task(project: nil, date: nil) }
                     .keyboardShortcut("n")
@@ -39,37 +53,55 @@ struct WorkingPMApp: App {
                 #endif
             }
         }
+
+        #if os(macOS)
+        Settings {
+            if case let .success(container) = store {
+                SettingsView()
+                    .environment(sync)
+                    .modelContainer(container)
+            }
+        }
+        #endif
     }
 }
 
 enum AppContainer {
-    /// Phase 3 switches this on once the iCloud container is verified on both devices.
-    static let syncEnabled = false
+    /// iCloud sync (CloudKit private database). Debug builds can opt out with the launch
+    /// argument `-disableCloudSync YES`, e.g. for screenshots with sample data.
+    static let syncEnabled: Bool = {
+        #if DEBUG
+        return !UserDefaults.standard.bool(forKey: "disableCloudSync")
+        #else
+        return true
+        #endif
+    }()
 
-    static func make() -> ModelContainer {
-        do {
-            return try PMStore.makeContainer(syncEnabled ? .cloudKit : .localOnly)
-        } catch {
-            // Note: a *missing* App Group entitlement is a SwiftData fatal error, not a thrown
-            // error, so builds must always be signed (ad-hoc is fine for the simulator).
-            print("⚠️ Shared store unavailable (\(error)); using default store")
+    static func make() throws -> ModelContainer {
+        #if DEBUG
+        if syncEnabled, UserDefaults.standard.bool(forKey: "initCloudKitSchema") {
             do {
-                return try ModelContainer(for: PMStore.schema)
+                try CloudKitSchemaInitializer.run()
+                print("✅ CloudKit schema initialized in the development environment")
             } catch {
-                fatalError("Could not create ModelContainer: \(error)")
+                print("❌ CloudKit schema initialization failed: \(error)")
             }
         }
+        #endif
+        return try PMStore.makeContainer(syncEnabled ? .cloudKit : .localOnly)
     }
 }
 
 #if DEBUG
 /// Debug-only launch arguments for screenshots / manual testing:
-/// `-seedSampleData YES` fills an empty store, `-initialTab week|projects|meetings|inbox|search`.
+/// `-seedSampleData YES` fills an empty store (only with `-disableCloudSync YES`, so sample data never
+/// reaches iCloud), `-initialTab week|projects|meetings|inbox|search`,
+/// `-initCloudKitSchema YES` pushes the schema to the CloudKit development environment.
 @MainActor
 enum DebugLaunch {
     static func apply(router: AppRouter, context: ModelContext) async {
         let defaults = UserDefaults.standard
-        if defaults.bool(forKey: "seedSampleData"),
+        if defaults.bool(forKey: "seedSampleData"), !AppContainer.syncEnabled,
            (try? context.fetchCount(FetchDescriptor<Project>())) == 0 {
             SampleData.populate(context)
         }

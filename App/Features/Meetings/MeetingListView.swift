@@ -8,13 +8,18 @@ struct MeetingListView: View {
     @State private var showPast = false
 
     var body: some View {
-        let now = Date.now
-        let upcoming = meetings.filter { $0.status == .planned && $0.endDate > now }
+        TimelineView(.everyMinute) { _ in
+            content(now: .now)
+        }
+    }
+
+    private func content(now: Date) -> some View {
+        let upcoming = PlanQueries.liveMeetings(meetings, now: now)
         // Time has passed but not marked as held: prompt to write minutes.
         let needsNotes = meetings.filter { $0.status == .planned && $0.endDate <= now }.reversed()
         let past = meetings.filter { $0.status != .planned }.reversed()
 
-        Group {
+        return Group {
             if meetings.isEmpty {
                 ContentUnavailableView {
                     Label("还没有会议", systemImage: "person.2")

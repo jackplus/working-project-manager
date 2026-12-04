@@ -103,12 +103,15 @@ public final class TaskItem {
     public var statusRaw: String = TaskStatus.todo.rawValue
     public var priorityRaw: Int = Priority.medium.rawValue
     /// The day the task is planned to be worked on.
-    public var scheduledDate: Date?
+    public private(set) var scheduledDate: Date?
     /// Hard deadline.
-    public var dueDate: Date?
+    public private(set) var dueDate: Date?
+    private var scheduledDay: Int?
+    private var dueDay: Int?
     public var completedAt: Date?
     /// The single "what I'm doing right now" task. See `CurrentTaskService`.
     public var isCurrent: Bool = false
+    public var currentStartedAt: Date?
     public var sortIndex: Double = 0
     public var createdAt: Date = Date()
     public var updatedAt: Date = Date()
@@ -117,6 +120,8 @@ public final class TaskItem {
     public var milestone: Milestone?
     /// Set when the task was created as an action item of a meeting.
     public var sourceMeeting: Meeting?
+    /// Original text of a generated action item, independent of its editable title.
+    public var sourceActionItemTitle: String?
 
     public init(
         title: String,
@@ -152,7 +157,51 @@ public final class TaskItem {
     public var isOpen: Bool { status.isOpen }
 
     /// Date used to place the task on a calendar day: planned day first, then deadline.
-    public var planDate: Date? { scheduledDate ?? dueDate }
+    public var planDate: Date? { planDate(in: .current) }
+
+    public func planDate(in calendar: Calendar) -> Date? {
+        scheduledDate(in: calendar) ?? dueDate(in: calendar)
+    }
+
+    public func scheduledDate(in calendar: Calendar) -> Date? {
+        Self.localDate(for: scheduledDay, in: calendar) ?? scheduledDate
+    }
+
+    public func dueDate(in calendar: Calendar) -> Date? {
+        Self.localDate(for: dueDay, in: calendar) ?? dueDate
+    }
+
+    public var hasScheduledTime: Bool {
+        guard scheduledDay == nil, let scheduledDate else { return false }
+        return scheduledDate != Calendar.current.startOfDay(for: scheduledDate)
+    }
+
+    public func schedule(on date: Date?, hasTime: Bool = false, calendar: Calendar = .current) {
+        scheduledDate = date
+        scheduledDay = hasTime ? nil : date.map { Self.dayKey(for: $0, in: calendar) }
+        touch()
+    }
+
+    public func setDueDay(_ date: Date?, calendar: Calendar = .current) {
+        dueDate = date
+        dueDay = date.map { Self.dayKey(for: $0, in: calendar) }
+        touch()
+    }
+
+    // Persist date-only selections as Gregorian days. Existing timestamps remain readable.
+    private static func dayKey(for date: Date, in calendar: Calendar) -> Int {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let parts = gregorian.dateComponents([.year, .month, .day], from: date)
+        return (parts.year ?? 0) * 10_000 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
+    }
+
+    private static func localDate(for day: Int?, in calendar: Calendar) -> Date? {
+        guard let day else { return nil }
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        return gregorian.date(from: DateComponents(year: day / 10_000, month: day / 100 % 100, day: day % 100))
+    }
 
     /// No project and no date: belongs in the inbox.
     public var isInInbox: Bool { project == nil && scheduledDate == nil && dueDate == nil }
