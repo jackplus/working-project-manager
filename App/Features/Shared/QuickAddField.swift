@@ -11,6 +11,10 @@ struct QuickAddField: View {
     var defaultProject: Project?
     /// Used when the text does not mention a date (e.g. today on the Today screen).
     var defaultDate: Date?
+    /// Focus the field as soon as it appears (quick capture sheet / panel).
+    var autoFocus = false
+    /// Called after an entry was saved.
+    var onCommit: ((QuickEntryResult) -> Void)?
 
     @State private var text = ""
     @State private var error: String?
@@ -46,6 +50,12 @@ struct QuickAddField: View {
                 }
                 .font(.caption)
             }
+        }
+        .task {
+            guard autoFocus else { return }
+            // Focusing during the first layout pass is ignored; wait for the window.
+            try? await Task.sleep(for: .milliseconds(150))
+            focused = true
         }
         .sheet(isPresented: $reviewing) {
             QuickEntryReview(entry: entry) {
@@ -83,7 +93,10 @@ struct QuickAddField: View {
     private func commit() {
         guard !trimmed.isEmpty else { return }
         do {
-            try QuickEntryService.commit(entry, in: context, defaultProject: defaultProject)
+            let result = try QuickEntryService.commit(entry, in: context, defaultProject: defaultProject)
+            try? context.save()
+            WidgetRefresh.reloadAll()
+            onCommit?(result)
             text = ""
             correctedEntry = nil
             focused = true

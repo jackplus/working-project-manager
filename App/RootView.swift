@@ -9,6 +9,7 @@ extension EnvironmentValues {
 /// Bottom tab bar on iPhone, sidebar on Mac — one code path via `.sidebarAdaptable`.
 struct RootView: View {
     @Environment(AppRouter.self) private var router
+    @Environment(\.scenePhase) private var scenePhase
     @Query(PlanQueries.openTasks()) private var openTasks: [TaskItem]
 
     var body: some View {
@@ -52,6 +53,16 @@ struct RootView: View {
             case .project: ProjectEditor()
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $router.showQuickCapture) { QuickCaptureSheet() }
+        #endif
+        .onOpenURL { url in
+            if let link = DeepLink(url) { router.open(link) }
+        }
+        .onChange(of: scenePhase) {
+            // Widgets read the same store; redraw them with whatever changed in the app.
+            if scenePhase != .active { WidgetRefresh.reloadAll() }
+        }
         #if DEBUG
         .fullScreenCoverOrSheet(item: $router.debugScreen) { DebugScreenView(screen: $0) }
         #endif
@@ -80,6 +91,14 @@ struct DebugScreenView: View {
             ProjectEditor(project: projects.first)
         case "settings":
             SettingsView()
+        case "widgets":
+            WidgetGallery()
+        case "quickCapture":
+            #if os(iOS)
+            QuickCaptureSheet()
+            #else
+            QuickCaptureView().padding()
+            #endif
         default:
             Text("Unknown debug screen \(screen.id)")
         }
@@ -98,11 +117,44 @@ extension View {
         #endif
     }
 }
-#endif
 
-#Preview {
-    RootView()
-        .environment(AppRouter())
-        .environment(SyncMonitor(isEnabled: false))
-        .modelContainer(SampleData.makePreviewContainer())
+import WidgetKit
+
+/// Widget layouts at real sizes with live store data, for screenshots (`-debugScreen widgets`).
+struct WidgetGallery: View {
+    var body: some View {
+        let entry = GlanceProvider.load()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 16) {
+                    tile(NowWidgetView(entry: entry, familyOverride: .systemSmall), width: 170, height: 170)
+                    #if os(iOS)
+                    VStack(spacing: 12) {
+                        lock(NowWidgetView(entry: entry, familyOverride: .accessoryRectangular), width: 170, height: 76)
+                        lock(NowWidgetView(entry: entry, familyOverride: .accessoryCircular), width: 76, height: 76)
+                    }
+                    #endif
+                }
+                tile(NowWidgetView(entry: entry, familyOverride: .systemMedium), width: 364, height: 170)
+                tile(TodayWidgetView(entry: entry, familyOverride: .systemMedium), width: 364, height: 170)
+                tile(TodayWidgetView(entry: entry, familyOverride: .systemLarge), width: 364, height: 382)
+            }
+            .padding()
+        }
+        .background(Color.gray.opacity(0.25))
+    }
+
+    private func tile(_ view: some View, width: CGFloat, height: CGFloat) -> some View {
+        view.padding(16)
+            .frame(width: width, height: height)
+            .background(.background, in: .rect(cornerRadius: 22))
+    }
+
+    private func lock(_ view: some View, width: CGFloat, height: CGFloat) -> some View {
+        view.frame(width: width, height: height)
+            .foregroundStyle(.white)
+            .background(.black.opacity(0.55), in: .rect(cornerRadius: 12))
+            .environment(\.colorScheme, .dark)
+    }
 }
+#endif

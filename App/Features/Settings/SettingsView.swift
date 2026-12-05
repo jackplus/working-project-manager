@@ -2,6 +2,9 @@ import PMCore
 import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(macOS)
+import KeyboardShortcuts
+#endif
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var context
@@ -19,6 +22,15 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 syncSection
+                #if os(macOS)
+                Section {
+                    KeyboardShortcuts.Recorder("快速记录", name: .quickCapture)
+                } header: {
+                    Text("全局快捷键")
+                } footer: {
+                    Text("在任何应用里按下快捷键，弹出快速记录窗口。菜单栏图标里也能随时查看正在做的任务和下一个会议。")
+                }
+                #endif
                 dataSection
                 Section("关于") {
                     LabeledContent("版本", value: Self.version)

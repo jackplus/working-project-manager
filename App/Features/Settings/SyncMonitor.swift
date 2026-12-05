@@ -135,6 +135,8 @@ final class SyncMonitor {
         guard let end = event.end else { return }
         if event.succeeded {
             if event.kind != "初始化" { lastSuccess = end }
+            // Changes from other devices: let widgets show them.
+            if event.kind == "下载" { WidgetRefresh.reloadAll() }
             lastError = nil
         } else {
             lastError = event.error ?? "同步失败"

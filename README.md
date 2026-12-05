@@ -66,7 +66,35 @@ Debug 构建支持启动参数：`-seedSampleData YES`（空库时填充示例�
 - [ ] iPhone 开飞行模式修改数据 → 关闭飞行模式后自动上传
 - [ ] 导出 JSON 备份与 Markdown 报告可打开
 
-### 发布前
+## 快速记录入口（阶段 4）
+
+| 入口 | 位置 | 说明 |
+|---|---|---|
+| 小组件「正在做 · 下一个会议」 | iPhone 主屏/锁屏、Mac 桌面 | 小号、中号；锁屏有矩形、圆形、单行三种；中号可直接「完成」或「开始」 |
+| 小组件「今日任务」 | iPhone 主屏、Mac 桌面 | 中号、大号；点圆圈直接完成任务，右上角「+」打开快速记录 |
+| 控制中心「快速记录」 | iPhone 控制中心/锁屏/操作按钮、Mac 控制中心 | 打开 App 并直接进入快速记录 |
+| Siri / 快捷指令 / Spotlight | 两端 | 快速记录、查看当前状态、添加任务/会议、记录进展、开始/完成/暂停任务 |
+| 菜单栏面板 | Mac | 正在做（完成/暂停）、下一个会议、今日待办（完成/开始）、快速输入 |
+| 全局快捷键 | Mac | 默认 ⌃⌥N 弹出快速记录浮窗（Esc 关闭），可在设置里修改；App 内 ⌘K |
+
+Siri 示例：「用 working PM 记一下 明天下午3点 和张三沟通 #官网」「working PM 现在在做什么」「在 working PM 完成当前任务」。
+
+实现要点：
+- `Shared/` 同时编进 App 和小组件扩展（`WIDGET_EXTENSION` 编译条件区分）：`SharedStore` 在 App 里用同步容器，在扩展里用同一 App Group 数据库的本地模式；扩展写入的修改由 App 下次运行时上传到 iCloud。
+- 小组件内容来自 PMCore 的 `GlanceSnapshot`（有单元测试）；App 每次修改、退到后台、收到 iCloud 下载后都会刷新小组件，另外在会议开始/结束和午夜自动刷新。
+- 小组件深链接：`workingpm://today|quickadd|meetings`。
+- DEBUG：`-debugScreen widgets` 在 App 内按真实尺寸预览小组件，`-debugScreen quickCapture` 打开快速记录。
+
+### 阶段 4 验证清单
+
+- [ ] iPhone 主屏添加两种小组件；锁屏添加矩形小组件；内容与 App 一致
+- [ ] 「今日任务」小组件点圆圈完成任务 → 小组件更新；打开 App 后该任务已完成，并同步到 Mac
+- [ ] 控制中心添加「快速记录」→ 点按后打开 App 并弹出输入框
+- [ ] 对 Siri 说「working PM 现在在做什么」，以及用快捷指令 App 运行「快速记录」
+- [ ] Mac：菜单栏图标面板可完成/开始任务、可快速输入；⌃⌥N 在其他 App 前台时也能弹出浮窗
+- [ ] Mac 桌面添加小组件（右键桌面 → 编辑小组件）
+
+## 发布前
 
 CloudKit Console（icloud.developer.apple.com）→ 容器 → Schema → **Deploy Schema Changes to Production**。
 TestFlight / App Store 版本只读取生产环境 schema；部署后字段只能新增，不能删除或改类型。

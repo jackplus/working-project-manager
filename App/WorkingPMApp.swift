@@ -4,12 +4,18 @@ import SwiftUI
 
 @main
 struct WorkingPMApp: App {
-    @State private var store = Result { try AppContainer.make() }
-    @State private var router = AppRouter()
+    @State private var store = AppContainer.shared
+    @State private var router = AppRouter.shared
     @State private var sync = SyncMonitor(isEnabled: AppContainer.syncEnabled)
 
+    init() {
+        #if os(macOS)
+        GlobalHotKeys.register()
+        #endif
+    }
+
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             switch store {
             case let .success(container):
                 RootView()
@@ -25,7 +31,10 @@ struct WorkingPMApp: App {
                 } description: {
                     Text(error.localizedDescription)
                 } actions: {
-                    Button("重试") { store = Result { try AppContainer.make() } }
+                    Button("重试") {
+                        AppContainer.shared = Result { try AppContainer.make() }
+                        store = AppContainer.shared
+                    }
                 }
             }
         }
@@ -41,6 +50,9 @@ struct WorkingPMApp: App {
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                 Button("新建项目") { router.newItem = .project }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
+                Divider()
+                Button("快速记录…") { router.presentQuickCapture() }
+                    .keyboardShortcut("k")
             }
             CommandMenu("前往") {
                 Button("今日") { router.tab = .today }.keyboardShortcut("1")
@@ -62,6 +74,18 @@ struct WorkingPMApp: App {
                     .modelContainer(container)
             }
         }
+
+        MenuBarExtra {
+            if case let .success(container) = store {
+                MenuBarPanel()
+                    .environment(router)
+                    .environment(sync)
+                    .modelContainer(container)
+            }
+        } label: {
+            Label("working PM", systemImage: "checkmark.circle")
+        }
+        .menuBarExtraStyle(.window)
         #endif
     }
 }
@@ -76,6 +100,10 @@ enum AppContainer {
         return true
         #endif
     }()
+
+    /// The one container for this process: the UI, intents run by Siri/Shortcuts and the Mac
+    /// menu bar panel all share it, so their writes show up everywhere immediately.
+    @MainActor static var shared: Result<ModelContainer, any Error> = Result { try make() }
 
     static func make() throws -> ModelContainer {
         #if DEBUG

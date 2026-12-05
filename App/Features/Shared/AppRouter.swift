@@ -25,8 +25,32 @@ enum NewItem: Identifiable {
 @Observable
 @MainActor
 final class AppRouter {
+    /// One router per process, so intents (Siri, controls) can drive the UI.
+    static let shared = AppRouter()
+
     var tab: AppTab = .today
     var newItem: NewItem?
+    /// iPhone: the quick-capture sheet. (The Mac uses a floating panel instead.)
+    var showQuickCapture = false
+
+    /// Opens the one-line quick capture: a sheet on iPhone, a floating panel on Mac.
+    func presentQuickCapture() {
+        #if os(macOS)
+        QuickCapturePanel.shared.show()
+        #else
+        newItem = nil
+        showQuickCapture = true
+        #endif
+    }
+
+    /// Handles `workingpm://` links from widgets.
+    func open(_ link: DeepLink) {
+        switch link {
+        case .today, .task: tab = .today
+        case .meetings: tab = .meetings
+        case .quickCapture: presentQuickCapture()
+        }
+    }
     #if DEBUG
     /// Set by `DebugLaunch` (`-debugScreen project|meeting|taskEditor|meetingEditor|projectEditor`).
     var debugScreen: DebugScreen?
