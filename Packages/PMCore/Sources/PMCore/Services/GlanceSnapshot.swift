@@ -93,7 +93,9 @@ public struct GlanceSnapshot: Sendable, Equatable {
         calendar: Calendar = .current
     ) throws -> GlanceSnapshot {
         let open = try context.fetch(PlanQueries.openTasks())
-        let plan = PlanQueries.today(openTasks: open, now: now, calendar: calendar)
+        let plan = PlanQueries.today(
+            openTasks: open, now: now, calendar: calendar, stoppedAt: try CurrentTaskService.stoppedAt(in: context)
+        )
         let startOfToday = calendar.startOfDay(for: now)
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday)!
 

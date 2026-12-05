@@ -30,10 +30,14 @@ enum SharedStore {
         get throws { try container().mainContext }
     }
 
+    static func writeContext() throws -> ModelContext {
+        ModelContext(try container())
+    }
+
     static func task(id: UUID, in context: ModelContext) throws -> TaskItem? {
         var d = FetchDescriptor<TaskItem>(predicate: #Predicate { $0.id == id })
         d.fetchLimit = 1
-        return try context.fetch(d).first
+        return MeetingService.visibleTasks(try context.fetch(d)).first
     }
 
     static func project(id: UUID, in context: ModelContext) throws -> Project? {

@@ -9,13 +9,14 @@ struct MenuBarPanel: View {
     @Environment(\.modelContext) private var context
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
+    @Query(PlanQueries.latestFocusStop()) private var focusStops: [FocusStop]
     @Query(PlanQueries.openTasks()) private var openTasks: [TaskItem]
     @Query(PlanQueries.plannedMeetings()) private var meetings: [Meeting]
 
     var body: some View {
         TimelineView(.everyMinute) { timeline in
             let now = timeline.date
-            let plan = PlanQueries.today(openTasks: openTasks, now: now)
+            let plan = PlanQueries.today(openTasks: openTasks, now: now, stoppedAt: focusStops.first?.date)
             let next = PlanQueries.liveMeetings(meetings, now: now).first
 
             VStack(alignment: .leading, spacing: 14) {
@@ -104,6 +105,7 @@ struct MenuBarPanel: View {
                         }
                         .buttonStyle(.plain)
                         .help("完成")
+                        .accessibilityLabel("完成「\(task.title)」")
                         Text(task.title).lineLimit(1)
                             .foregroundStyle(plan.overdue.contains { $0.id == task.id } ? .red : .primary)
                         Spacer()

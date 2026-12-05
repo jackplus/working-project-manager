@@ -60,10 +60,11 @@ struct ProjectListView: View {
 }
 
 struct ProjectRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let project: Project
 
     var body: some View {
-        let open = (project.tasks ?? []).filter(\.isOpen)
+        let open = MeetingService.visibleTasks(project.tasks ?? []).filter(\.isOpen)
         let nextMilestone = (project.milestones ?? [])
             .filter { !$0.isDone }
             .sorted { ($0.dueDate ?? .distantFuture) < ($1.dueDate ?? .distantFuture) }
@@ -72,7 +73,7 @@ struct ProjectRow: View {
         HStack(alignment: .top, spacing: 12) {
             ProjectIcon(project: project)
             VStack(alignment: .leading, spacing: 5) {
-                HStack {
+                AdaptiveStack {
                     Text(project.name).font(.headline)
                     if project.status != .active {
                         Text(project.status.title)
@@ -80,13 +81,13 @@ struct ProjectRow: View {
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(.quaternary, in: Capsule())
                     }
-                    Spacer()
+                    if !typeSize.isAccessibilitySize { Spacer() }
                     if let target = project.targetDate {
                         Text(Fmt.day(target)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 ProgressLine(value: project.progress, tint: Color(hex: project.colorHex))
-                HStack(spacing: 10) {
+                AdaptiveStack(spacing: 10) {
                     Label("\(open.count) 个待办", systemImage: "checklist")
                     if let nextMilestone {
                         Label(nextMilestone.title, systemImage: "flag.checkered")
@@ -94,7 +95,7 @@ struct ProjectRow: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(typeSize.metaLineLimit)
             }
         }
         .padding(.vertical, 2)

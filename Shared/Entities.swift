@@ -43,17 +43,18 @@ struct TaskEntityQuery: EntityStringQuery {
     func suggestedEntities() async throws -> [TaskEntity] {
         let context = try SharedStore.context
         let open = try context.fetch(PlanQueries.openTasks())
-        let plan = PlanQueries.today(openTasks: open)
+        let stoppedAt = try CurrentTaskService.stoppedAt(in: context)
+        let plan = PlanQueries.today(openTasks: open, stoppedAt: stoppedAt)
         let first = (plan.current.map { [$0] } ?? []) + plan.overdue + plan.today
         let firstIDs = Set(first.map(\.id))
-        let rest = PlanQueries.sorted(open.filter { !firstIDs.contains($0.id) })
+        let rest = PlanQueries.sorted(open.filter { !firstIDs.contains($0.id) }, stoppedAt: stoppedAt)
         return (first + rest).prefix(30).map(TaskEntity.init)
     }
 
     @MainActor
     func entities(matching string: String) async throws -> [TaskEntity] {
         let context = try SharedStore.context
-        return try context.fetch(PlanQueries.openTasks())
+        return MeetingService.visibleTasks(try context.fetch(PlanQueries.openTasks()))
             .filter { $0.title.localizedCaseInsensitiveContains(string) }
             .prefix(30).map(TaskEntity.init)
     }

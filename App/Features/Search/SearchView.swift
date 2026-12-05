@@ -14,7 +14,7 @@ struct SearchView: View {
         let meetingHits = q.isEmpty ? [] : meetings.filter {
             match($0.title, $0.participants, $0.agenda, $0.notes)
         }
-        let taskHits = q.isEmpty ? [] : tasks.filter { match($0.title, $0.notes) }
+        let taskHits = q.isEmpty ? [] : MeetingService.visibleTasks(tasks).filter { match($0.title, $0.notes) }
 
         List {
             if !projectHits.isEmpty {

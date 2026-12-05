@@ -3,6 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct TodayView: View {
+    @Environment(\.focusStoppedAt) private var stoppedAt
     @Environment(\.modelContext) private var context
     @Query(PlanQueries.openTasks()) private var openTasks: [TaskItem]
     @Query(PlanQueries.plannedMeetings()) private var meetings: [Meeting]
@@ -18,10 +19,10 @@ struct TodayView: View {
     private func content(now: Date) -> some View {
         let calendar = Calendar.current
         let startOfToday = calendar.startOfDay(for: now)
-        let plan = PlanQueries.today(openTasks: openTasks, now: now, calendar: calendar)
+        let plan = PlanQueries.today(openTasks: openTasks, now: now, calendar: calendar, stoppedAt: stoppedAt)
         let live = PlanQueries.liveMeetings(meetings, now: now)
         let todayMeetings = live.filter { calendar.isDate($0.startDate, inSameDayAs: now) }
-        let doneToday = completedTasks.filter {
+        let doneToday = MeetingService.visibleTasks(completedTasks).filter {
             $0.completedAt.map { calendar.isDate($0, inSameDayAs: now) } ?? false
         }
         let nextMeeting = live.first

@@ -65,6 +65,7 @@ struct TodayWidgetView: View {
                     .foregroundStyle(WidgetStyle.accent)
                     .widgetAccentable()
             }
+            .accessibilityLabel("快速记录")
         }
     }
 
@@ -76,13 +77,15 @@ struct TodayWidgetView: View {
                     .font(.body)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("完成「\(task.title)」")
 
             VStack(alignment: .leading, spacing: 0) {
                 Text(task.title)
                     .font(.subheadline.weight(task.isCurrent ? .semibold : .regular))
                     .lineLimit(1)
+                    .privacySensitive()
                 if family == .systemLarge, let name = task.projectName {
-                    Text(name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(name).font(.caption2).foregroundStyle(.secondary).lineLimit(1).privacySensitive()
                 }
             }
             Spacer(minLength: 4)

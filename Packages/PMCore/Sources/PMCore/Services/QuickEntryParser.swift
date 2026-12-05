@@ -327,11 +327,21 @@ public struct QuickEntryParser: Sendable {
 
 // MARK: - Committing an entry
 
-public enum QuickEntryError: Error, Equatable {
+public enum QuickEntryError: LocalizedError, Equatable {
     case emptyTitle
     /// A progress log needs a project (`#项目名`).
     case projectRequired
     case invalidDate(String)
+    case projectUnavailable
+
+    public var errorDescription: String? {
+        switch self {
+        case .emptyTitle: "请输入内容"
+        case .projectRequired: "记录进展需要指定项目"
+        case let .invalidDate(value): "无效日期：\(value)"
+        case .projectUnavailable: "无法打开所选项目，请刷新后重试。"
+        }
+    }
 }
 
 public enum QuickEntryResult {
@@ -341,6 +351,27 @@ public enum QuickEntryResult {
 }
 
 public enum QuickEntryService {
+
+    /// The caller supplies a context dedicated to this capture.
+    public static func save(
+        _ entry: QuickEntry, in context: ModelContext, defaultProjectID: UUID? = nil
+    ) throws -> QuickEntryResult {
+        do {
+            var defaultProject: Project?
+            if let id = defaultProjectID, entry.projectName == nil {
+                var descriptor = FetchDescriptor<Project>(predicate: #Predicate { $0.id == id })
+                descriptor.fetchLimit = 1
+                guard let project = try context.fetch(descriptor).first else { throw QuickEntryError.projectUnavailable }
+                defaultProject = project
+            }
+            let result = try commit(entry, in: context, defaultProject: defaultProject)
+            try context.save()
+            return result
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
 
     /// Finds a project by name: exact (case-insensitive) match first, then substring match.
     public static func findProject(named name: String, in context: ModelContext) throws -> Project? {

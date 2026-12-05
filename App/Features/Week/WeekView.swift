@@ -3,6 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct WeekView: View {
+    @Environment(\.focusStoppedAt) private var stoppedAt
     @Environment(AppRouter.self) private var router
     @Query(sort: \TaskItem.sortIndex) private var allTasks: [TaskItem]
     @Query(sort: \Meeting.startDate) private var allMeetings: [Meeting]
@@ -22,11 +23,15 @@ struct WeekView: View {
         let plans = PlanQueries.week(
             days: days,
             tasks: allTasks.filter { $0.status != .cancelled },
-            meetings: allMeetings
+            meetings: allMeetings,
+            stoppedAt: stoppedAt
         )
-        let unplanned = PlanQueries.sorted(allTasks.filter { $0.isOpen && $0.planDate == nil })
+        let unplanned = PlanQueries.sorted(allTasks.filter { $0.isOpen && $0.planDate == nil }, stoppedAt: stoppedAt)
 
-        return List {
+        // Open on today (or the week's first day) instead of always starting at Monday.
+        let scrollTarget = days.first { calendar.isDate($0, inSameDayAs: now) } ?? days.first
+        return ScrollViewReader { proxy in
+          List {
             ForEach(plans) { day in
                 Section {
                     ForEach(day.meetings) { meeting in
@@ -37,7 +42,7 @@ struct WeekView: View {
                         EmptyRow(text: "无安排")
                     }
                 } header: {
-                    dayHeader(day, now: now)
+                    dayHeader(day, now: now).id(day.date)
                 }
             }
 
@@ -56,6 +61,13 @@ struct WeekView: View {
                     .buttonStyle(.plain)
                 }
             }
+          }
+          .task(id: days.first) {
+              guard let scrollTarget else { return }
+              try? await Task.sleep(for: .milliseconds(80))
+              // Leave room for the translucent navigation bar above the header.
+              proxy.scrollTo(scrollTarget, anchor: UnitPoint(x: 0.5, y: 0.12))
+          }
         }
         .navigationTitle(title(days))
         #if os(iOS)

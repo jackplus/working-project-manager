@@ -38,11 +38,12 @@ final class SyncMonitor {
     }
 
     enum Summary: Equatable {
-        case off, idle, syncing, problem(String)
+        case off, waiting, idle, syncing, problem(String)
 
         var systemImage: String {
             switch self {
             case .off: "icloud.slash"
+            case .waiting: "icloud"
             case .idle: "checkmark.icloud"
             case .syncing: "arrow.triangle.2.circlepath.icloud"
             case .problem: "exclamationmark.icloud"
@@ -52,7 +53,8 @@ final class SyncMonitor {
         var title: String {
             switch self {
             case .off: "同步未开启"
-            case .idle: "已同步"
+            case .waiting: "等待同步"
+            case .idle: "最近同步成功"
             case .syncing: "同步中…"
             case let .problem(message): message
             }
@@ -72,7 +74,7 @@ final class SyncMonitor {
     private(set) var account: AccountState
     private(set) var events: [SyncEvent] = []
     private(set) var lastSuccess: Date?
-    private(set) var lastError: String?
+    private var latestFinishedByKind: [String: SyncEvent] = [:]
 
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -104,9 +106,11 @@ final class SyncMonitor {
     var summary: Summary {
         guard isEnabled else { return .off }
         if account.isProblem { return .problem(account.title) }
+        if let failure = latestFinishedByKind.values.filter({ !$0.succeeded }).max(by: { $0.start < $1.start }) {
+            return .problem(failure.error ?? "\(failure.kind)失败")
+        }
         if isSyncing { return .syncing }
-        if let lastError { return .problem(lastError) }
-        return .idle
+        return lastSuccess == nil ? .waiting : .idle
     }
 
     func refreshAccount() async {
@@ -133,13 +137,12 @@ final class SyncMonitor {
             if events.count > 30 { events.removeLast(events.count - 30) }
         }
         guard let end = event.end else { return }
+        if let previous = latestFinishedByKind[event.kind], previous.start > event.start { return }
+        latestFinishedByKind[event.kind] = event
         if event.succeeded {
-            if event.kind != "初始化" { lastSuccess = end }
+            if event.kind != "初始化" { lastSuccess = max(lastSuccess ?? .distantPast, end) }
             // Changes from other devices: let widgets show them.
             if event.kind == "下载" { WidgetRefresh.reloadAll() }
-            lastError = nil
-        } else {
-            lastError = event.error ?? "同步失败"
         }
     }
 

@@ -3,6 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct ProjectDetailView: View {
+    @Environment(\.focusStoppedAt) private var stoppedAt
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Environment(AppRouter.self) private var router
@@ -14,8 +15,8 @@ struct ProjectDetailView: View {
     @State private var showDoneTasks = false
 
     var body: some View {
-        let tasks = project.tasks ?? []
-        let openTasks = PlanQueries.sorted(tasks.filter(\.isOpen))
+        let tasks = MeetingService.visibleTasks(project.tasks ?? [])
+        let openTasks = PlanQueries.sorted(tasks.filter(\.isOpen), stoppedAt: stoppedAt)
         let doneTasks = tasks.filter { !$0.isOpen }
             .sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
         let milestones = (project.milestones ?? [])
@@ -158,6 +159,7 @@ struct MilestoneRow: View {
                     .foregroundStyle(milestone.isDone ? .green : .secondary)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(milestone.isDone ? "标记里程碑未完成" : "标记里程碑完成")
             VStack(alignment: .leading, spacing: 2) {
                 Text(milestone.title).strikethrough(milestone.isDone)
                 let count = (milestone.tasks ?? []).count

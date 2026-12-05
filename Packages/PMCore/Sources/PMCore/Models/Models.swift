@@ -106,8 +106,8 @@ public final class TaskItem {
     public private(set) var scheduledDate: Date?
     /// Hard deadline.
     public private(set) var dueDate: Date?
-    private var scheduledDay: Int?
-    private var dueDay: Int?
+    public private(set) var scheduledDay: Int?
+    public private(set) var dueDay: Int?
     public var completedAt: Date?
     /// The single "what I'm doing right now" task. See `CurrentTaskService`.
     public var isCurrent: Bool = false
@@ -207,6 +207,16 @@ public final class TaskItem {
     public var isInInbox: Bool { project == nil && scheduledDate == nil && dueDate == nil }
 
     public func touch() { updatedAt = Date() }
+}
+
+/// A stop survives deletion of the task and arrives independently of task records.
+@Model
+public final class FocusStop {
+    public var date: Date = Date()
+
+    public init(date: Date) {
+        self.date = date
+    }
 }
 
 @Model

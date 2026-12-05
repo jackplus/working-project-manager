@@ -6,6 +6,7 @@ import SwiftUI
 struct TaskRow: View {
     @Environment(\.modelContext) private var context
     @Environment(\.currentTaskID) private var currentTaskID
+    @Environment(\.dynamicTypeSize) private var typeSize
     let task: TaskItem
     var showProject = true
     @State private var editing = false
@@ -41,7 +42,7 @@ struct TaskRow: View {
                 .tint(.green)
         }
         .swipeActions(edge: .trailing) {
-            Button("删除", systemImage: "trash", role: .destructive) { context.delete(task) }
+            Button("删除", systemImage: "trash", role: .destructive, action: deleteTask)
             if task.isOpen {
                 Button("明天", systemImage: "arrow.right.circle") { schedule(daysFromToday: 1) }
                     .tint(.blue)
@@ -55,7 +56,7 @@ struct TaskRow: View {
     @ViewBuilder private var meta: some View {
         let items = metaItems
         if isCurrent || !items.isEmpty || (showProject && task.project != nil) {
-            HStack(spacing: 8) {
+            AdaptiveStack(spacing: 8) {
                 if isCurrent {
                     Label("正在做", systemImage: "play.fill").foregroundStyle(Color.accentColor)
                 }
@@ -66,7 +67,7 @@ struct TaskRow: View {
             }
             .font(.caption)
             .labelStyle(.titleAndIcon)
-            .lineLimit(1)
+            .lineLimit(typeSize.metaLineLimit)
         }
     }
 
@@ -129,7 +130,7 @@ struct TaskRow: View {
             }
         }
         Divider()
-        Button("删除", systemImage: "trash", role: .destructive) { context.delete(task) }
+        Button("删除", systemImage: "trash", role: .destructive, action: deleteTask)
     }
 
     private func dayLabel(_ offset: Int) -> String {
@@ -150,23 +151,34 @@ struct TaskRow: View {
             }
         }
     }
+
+    private func deleteTask() {
+        try? CurrentTaskService.stopIfCurrent(task, in: context)
+        MeetingService.deleteTask(task, in: context)
+    }
 }
 
 struct MeetingRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let meeting: Meeting
     var showProject = true
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Fmt.time(meeting.startDate)).font(.callout.monospacedDigit().weight(.semibold))
-                Text("\(meeting.durationMinutes)分").font(.caption2).foregroundStyle(.secondary)
+        AdaptiveStack(alignment: .firstTextBaseline, spacing: 10) {
+            if typeSize.isAccessibilitySize {
+                Text("\(Fmt.time(meeting.startDate)) · \(meeting.durationMinutes)分")
+                    .font(.callout.monospacedDigit().weight(.semibold))
+            } else {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(Fmt.time(meeting.startDate)).font(.callout.monospacedDigit().weight(.semibold))
+                    Text("\(meeting.durationMinutes)分").font(.caption2).foregroundStyle(.secondary)
+                }
+                .frame(minWidth: 44, alignment: .trailing)
             }
-            .frame(minWidth: 44, alignment: .trailing)
             VStack(alignment: .leading, spacing: 3) {
                 Text(meeting.title)
                     .strikethrough(meeting.status == .cancelled)
-                HStack(spacing: 8) {
+                AdaptiveStack(spacing: 8) {
                     if !Calendar.current.isDateInToday(meeting.startDate) {
                         Text(Fmt.day(meeting.startDate))
                     }
@@ -178,7 +190,7 @@ struct MeetingRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .labelStyle(.titleAndIcon)
-                .lineLimit(1)
+                .lineLimit(typeSize.metaLineLimit)
             }
             Spacer(minLength: 0)
             if meeting.status == .held {

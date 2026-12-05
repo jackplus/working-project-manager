@@ -2,6 +2,27 @@ import PMCore
 import SwiftUI
 
 
+/// Horizontal at regular text sizes; stacks vertically at accessibility sizes so rows
+/// don't squeeze titles into a narrow column or truncate their metadata.
+struct AdaptiveStack<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var alignment: VerticalAlignment = .center
+    var spacing: CGFloat?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing.map { $0 / 2 }))
+            : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout { content }
+    }
+}
+
+extension DynamicTypeSize {
+    /// Metadata lines get two lines instead of one at accessibility sizes.
+    var metaLineLimit: Int { isAccessibilitySize ? 3 : 1 }
+}
+
 enum ProjectStyle {
     static let colors = ["#4F7DF3", "#22A06B", "#F59E0B", "#E5484D", "#8E4EC6", "#0EA5E9", "#EC4899", "#64748B"]
     static let icons = ["folder", "checklist", "globe", "hammer", "paintbrush", "chart.bar", "book",

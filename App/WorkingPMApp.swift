@@ -116,7 +116,7 @@ enum AppContainer {
             }
         }
         #endif
-        return try PMStore.makeContainer(syncEnabled ? .cloudKit : .localOnly)
+        return try PMStore.makeContainer(syncEnabled ? .cloudKit : .sandbox)
     }
 }
 

@@ -194,6 +194,47 @@ struct ServiceTests {
         #expect(tasks.allSatisfy { $0.status == .todo && !$0.isCurrent })
     }
 
+    @Test func lateStartCannotUndoAStopEvenAfterDeletingTheStoppedTask() throws {
+        let stopped = TaskItem(title: "Mac")
+        context.insert(stopped)
+        try CurrentTaskService.start(stopped, in: context, now: testNow)
+        let pauseTime = testNow.addingTimeInterval(60)
+        try CurrentTaskService.pause(stopped, in: context, now: pauseTime)
+        context.delete(stopped)
+        try context.save()
+
+        let offline = TaskItem(title: "iPhone")
+        offline.status = .doing
+        offline.isCurrent = true
+        offline.currentStartedAt = testNow.addingTimeInterval(-60)
+        context.insert(offline)
+        try context.save()
+        let reloaded = ModelContext(container)
+        let stop = try CurrentTaskService.stoppedAt(in: reloaded)
+        #expect(stop == pauseTime)
+        #expect(try CurrentTaskService.current(in: reloaded) == nil)
+        let tasks = try reloaded.fetch(PlanQueries.openTasks())
+        #expect(PlanQueries.inbox(openTasks: tasks, stoppedAt: stop).map(\.id) == [offline.id])
+        #expect(try GlanceSnapshot.make(in: reloaded, now: pauseTime).current == nil)
+
+        let saved = try #require(tasks.first)
+        try CurrentTaskService.start(saved, in: reloaded, now: pauseTime)
+        #expect(try CurrentTaskService.current(in: reloaded)?.id == offline.id)
+    }
+
+    @Test func completingClosedTasksPreservesStatusAndCompletionDate() throws {
+        let task = TaskItem(title: "任务")
+        context.insert(task)
+        try CurrentTaskService.start(task, in: context, now: testNow.addingTimeInterval(-60))
+        try CurrentTaskService.complete(task, in: context, now: testNow, calendar: testCalendar)
+        #expect(try CurrentTaskService.stoppedAt(in: context) == testNow)
+        try CurrentTaskService.complete(task, in: context, now: testNow.addingTimeInterval(3600))
+        #expect(task.completedAt == testNow)
+        task.status = .cancelled
+        try CurrentTaskService.complete(task, in: context, now: testNow.addingTimeInterval(7200))
+        #expect(task.status == .cancelled && task.completedAt == nil)
+    }
+
     @Test func staleEditorAppliesOnlyChangedFields() throws {
         struct Fields {
             var title: String
@@ -243,6 +284,58 @@ struct ServiceTests {
         try context.save()
         #expect(MeetingService.createActionItemsFromNotes(of: m, in: context).isEmpty)
         #expect(m.actionItems?.count == 3)
+    }
+
+    @Test func offlineActionItemCopiesCoalesceWithoutDroppingDivergentEdits() throws {
+        let project = Project(name: "项目")
+        let meeting = Meeting(title: "评审", startDate: testNow, project: project)
+        context.insert(project)
+        context.insert(meeting)
+        meeting.notes = "- [ ] 发合同"
+        let first = try #require(MeetingService.createActionItemsFromNotes(of: meeting, in: context).first)
+        let imported = MeetingService.addActionItem("发合同", to: meeting, in: context)
+        imported.sourceActionItemTitle = "发合同"
+        try context.save()
+        let items = try #require(meeting.actionItems)
+        #expect(MeetingService.visibleTasks(items).count == 1)
+        #expect(MeetingService.createActionItemsFromNotes(of: meeting, in: context).isEmpty)
+
+        first.status = .done
+        #expect(MeetingService.visibleTasks(items).map(\.id) == [first.id])
+        #expect(project.progress == 1)
+        imported.notes = "已与法务确认草案"
+        #expect(Set(MeetingService.visibleTasks(items).map(\.id)) == Set([first.id, imported.id]))
+        #expect(project.progress == 0.5)
+
+        imported.notes = ""
+        MeetingService.deleteTask(first, in: context)
+        try context.save()
+        #expect(try context.fetchCount(FetchDescriptor<TaskItem>()) == 0)
+    }
+
+    @Test func failedQuickCaptureRollsBackBeforeRetry() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let schema = PMStore.schema
+        let url = folder.appending(path: "capture.store")
+        let writable = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+        let writer = try ModelContainer(for: schema, configurations: [writable])
+        writer.mainContext.insert(TaskItem(title: "已有任务"))
+        try writer.mainContext.save()
+
+        let readOnly = ModelConfiguration(schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)
+        let reader = try ModelContainer(for: schema, configurations: [readOnly])
+        let failedContext = ModelContext(reader)
+        let entry = QuickEntryParser(calendar: testCalendar).parse("发报告", now: testNow)
+        #expect(throws: (any Error).self) { try QuickEntryService.save(entry, in: failedContext) }
+        #expect(!failedContext.hasChanges)
+        let beforeRetry = try ModelContext(writer).fetch(FetchDescriptor<TaskItem>())
+        #expect(beforeRetry.map(\.title) == ["已有任务"])
+
+        _ = try QuickEntryService.save(entry, in: ModelContext(writer))
+        let records = try ModelContext(writer).fetch(FetchDescriptor<TaskItem>())
+        #expect(records.filter { $0.title == "发报告" }.count == 1)
     }
 
     // MARK: Quick entry commit

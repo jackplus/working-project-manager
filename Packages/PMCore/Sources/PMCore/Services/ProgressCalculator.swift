@@ -10,7 +10,7 @@ public enum ProgressCalculator {
         if project.progressMode == .manual {
             return clamp(project.manualProgress)
         }
-        let tasks = (project.tasks ?? []).filter { $0.status != .cancelled }
+        let tasks = MeetingService.visibleTasks(project.tasks ?? []).filter { $0.status != .cancelled }
         if !tasks.isEmpty {
             let done = tasks.filter { $0.status == .done }.count
             return Double(done) / Double(tasks.count)
@@ -26,7 +26,7 @@ public enum ProgressCalculator {
     /// Progress of a single milestone, based on its tasks.
     public static func progress(for milestone: Milestone) -> Double {
         if milestone.isDone { return 1 }
-        let tasks = (milestone.tasks ?? []).filter { $0.status != .cancelled }
+        let tasks = MeetingService.visibleTasks(milestone.tasks ?? []).filter { $0.status != .cancelled }
         guard !tasks.isEmpty else { return 0 }
         return Double(tasks.filter { $0.status == .done }.count) / Double(tasks.count)
     }

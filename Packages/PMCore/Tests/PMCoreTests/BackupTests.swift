@@ -34,12 +34,49 @@ struct BackupTests {
         let snapshot = try BackupService.snapshot(in: context, now: testNow)
         let data = try BackupService.jsonData(snapshot)
         let json = try #require(String(data: data, encoding: .utf8))
-        #expect(json.contains("\"version\" : 1"))
+        #expect(json.contains("\"version\" : 2"))
         let decoded = try BackupService.decode(data)
-        // ISO 8601 drops sub-second precision, so compare structure rather than exact dates.
         #expect(decoded.tasks.map(\.id) == snapshot.tasks.map(\.id))
         #expect(decoded.projects.map(\.name) == snapshot.projects.map(\.name))
         #expect(decoded.exportedAt == testNow)
+    }
+
+    @Test func backupPreservesLocalDaysAndTaskOrigin() throws {
+        let task = TaskItem(title: "整理合同")
+        task.schedule(on: date(2026, 12, 5), calendar: testCalendar)
+        task.setDueDay(date(2026, 12, 6), calendar: testCalendar)
+        task.sourceActionItemTitle = "发合同"
+        task.currentStartedAt = testNow
+        task.sortIndex = 42
+        context.insert(task)
+        context.insert(FocusStop(date: testNow.addingTimeInterval(0.125)))
+        try context.save()
+
+        let snapshot = try BackupService.snapshot(in: context, now: testNow)
+        let roundtrip = try BackupService.decode(BackupService.jsonData(snapshot))
+        let record = try #require(roundtrip.tasks.first { $0.id == task.id })
+        #expect(record.scheduledDay == 20261205 && record.dueDay == 20261206)
+        #expect(record.sourceActionItemTitle == "发合同")
+        #expect(record.currentStartedAt == testNow && record.sortIndex == 42)
+        #expect(roundtrip.latestFocusStop == testNow.addingTimeInterval(0.125))
+    }
+
+    @Test func versionOneBackupStillDecodes() throws {
+        let json = """
+        {
+            "version": 1, "exportedAt": "2026-12-04T02:00:00Z",
+            "projects": [], "milestones": [], "meetings": [], "logs": [],
+            "tasks": [{
+                "id": "00000000-0000-0000-0000-000000000001", "title": "旧任务",
+                "notes": "", "status": "todo", "priority": 1, "isCurrent": false,
+                "createdAt": "2026-12-04T02:00:00Z", "updatedAt": "2026-12-04T02:00:00Z"
+            }]
+        }
+        """
+        let snapshot = try BackupService.decode(Data(json.utf8))
+        #expect(snapshot.version == 1)
+        #expect(snapshot.tasks.first?.title == "旧任务" && snapshot.tasks.first?.scheduledDay == nil)
+        #expect(snapshot.latestFocusStop == nil)
     }
 
     @Test func markdownReport() throws {

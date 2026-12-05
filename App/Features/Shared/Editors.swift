@@ -105,7 +105,10 @@ struct TaskEditor: View {
             }
             .confirmationDialog("删除这个任务？", isPresented: $confirmDelete) {
                 Button("删除", role: .destructive) {
-                    if let task { context.delete(task) }
+                    if let task {
+                        try? CurrentTaskService.stopIfCurrent(task, in: context)
+                        MeetingService.deleteTask(task, in: context)
+                    }
                     dismiss()
                 }
             }
@@ -135,6 +138,9 @@ struct TaskEditor: View {
         }
 
         if let task {
+            if draft.status != original.status, draft.status != .doing {
+                try? CurrentTaskService.stopIfCurrent(task, in: context)
+            }
             var changes = EditChanges(task, original: original, draft: draft)
             changes.apply(\.title) { _ in
                 MeetingService.preserveActionItemOrigin(for: task)
@@ -266,7 +272,7 @@ struct MeetingEditor: View {
             }
             .confirmationDialog("删除这个会议？行动项会保留。", isPresented: $confirmDelete) {
                 Button("删除", role: .destructive) {
-                    if let meeting { context.delete(meeting) }
+                    if let meeting { MeetingService.deleteMeeting(meeting, in: context) }
                     dismiss()
                 }
             }
@@ -425,7 +431,12 @@ struct ProjectEditor: View {
             .confirmationDialog("删除项目会同时删除其任务、里程碑和进展日志，会议会保留。",
                                 isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("删除项目", role: .destructive) {
-                    if let project { context.delete(project) }
+                    if let project {
+                        if let current = try? CurrentTaskService.current(in: context), current.project == project {
+                            try? CurrentTaskService.stopIfCurrent(current, in: context)
+                        }
+                        context.delete(project)
+                    }
                     dismiss()
                     onDelete?()
                 }

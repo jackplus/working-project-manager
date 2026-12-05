@@ -4,18 +4,21 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var currentTaskID: UUID?
+    @Entry var focusStoppedAt: Date?
 }
 
 /// Bottom tab bar on iPhone, sidebar on Mac — one code path via `.sidebarAdaptable`.
 struct RootView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.scenePhase) private var scenePhase
+    @Query(PlanQueries.latestFocusStop()) private var focusStops: [FocusStop]
     @Query(PlanQueries.openTasks()) private var openTasks: [TaskItem]
 
     var body: some View {
         @Bindable var router = router
-        let currentCandidates = CurrentTaskService.rankedCandidates(openTasks)
-        let inboxCount = PlanQueries.inbox(openTasks: openTasks).count
+        let stoppedAt = focusStops.first?.date
+        let current = CurrentTaskService.current(in: openTasks, stoppedAt: stoppedAt)
+        let inboxCount = PlanQueries.inbox(openTasks: openTasks, stoppedAt: stoppedAt).count
 
         TabView(selection: $router.tab) {
             Tab("今日", systemImage: "sun.max", value: AppTab.today) {
@@ -42,10 +45,8 @@ struct RootView: View {
             #endif
         }
         .tabViewStyle(.sidebarAdaptable)
-        .environment(\.currentTaskID, currentCandidates.first?.id)
-        .onChange(of: currentCandidates.map(\.id), initial: true) {
-            CurrentTaskService.reconcile(currentCandidates)
-        }
+        .environment(\.currentTaskID, current?.id)
+        .environment(\.focusStoppedAt, stoppedAt)
         .sheet(item: $router.newItem) { item in
             switch item {
             case let .task(project, date): TaskEditor(project: project, date: date)

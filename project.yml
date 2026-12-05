@@ -32,7 +32,7 @@ targets:
       - path: Shared
       # Widget views, for the DEBUG-only in-app widget gallery (`-debugScreen widgets`).
       - path: Widgets
-        excludes: [WorkingPMWidgets.swift, Info.plist, "*.entitlements"]
+        excludes: [WorkingPMWidgets.swift, Info.plist, "*.entitlements", PrivacyInfo.xcprivacy]
     dependencies:
       - package: PMCore
       - package: KeyboardShortcuts
@@ -44,6 +44,7 @@ targets:
         CFBundleDisplayName: working PM
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UIBackgroundModes: [remote-notification]
         CFBundleURLTypes:

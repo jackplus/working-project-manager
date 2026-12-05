@@ -75,10 +75,10 @@ struct NowWidgetView: View {
             VStack(alignment: .leading, spacing: 6) {
                 caption("下一个会议", systemImage: "person.2.fill", color: .secondary)
                 if let m = s.nextMeeting {
-                    Text(m.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text(m.title).font(.subheadline.weight(.semibold)).lineLimit(2).privacySensitive()
                     meetingTime(m).font(.caption)
                     if !m.participants.isEmpty {
-                        Text(m.participants).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Text(m.participants).font(.caption2).foregroundStyle(.secondary).lineLimit(1).privacySensitive()
                     }
                     Spacer(minLength: 0)
                     if s.meetingsLeftToday > 1 {
@@ -101,10 +101,11 @@ struct NowWidgetView: View {
             Text(task.title)
                 .font(compact ? .headline : .title3.weight(.semibold))
                 .lineLimit(compact ? 3 : 2)
+                .privacySensitive()
             projectLine(task)
         } else if let task = s.suggestion {
             caption("接下来", systemImage: "arrow.forward.circle", color: WidgetStyle.accent)
-            Text(task.title).font(.headline).lineLimit(compact ? 3 : 2)
+            Text(task.title).font(.headline).lineLimit(compact ? 3 : 2).privacySensitive()
             projectLine(task)
         } else {
             caption("今日", systemImage: "checkmark.circle", color: WidgetStyle.accent)
@@ -140,7 +141,7 @@ struct NowWidgetView: View {
         if let name = task.projectName {
             HStack(spacing: 4) {
                 Circle().fill(Color(hex: task.projectColorHex ?? "#4F7DF3")).frame(width: 6, height: 6)
-                Text(name).lineLimit(1)
+                Text(name).lineLimit(1).privacySensitive()
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -151,6 +152,7 @@ struct NowWidgetView: View {
         VStack(alignment: .leading, spacing: 1) {
             Label(m.title, systemImage: "person.2.fill").lineLimit(1)
                 .font(.caption.weight(.medium))
+                .privacySensitive()
             meetingTime(m).font(.caption2)
         }
     }
@@ -187,11 +189,12 @@ struct NowWidgetView: View {
     // MARK: Lock screen
 
     #if os(iOS)
+    @ViewBuilder
     private var inline: some View {
         if let task = s.current {
-            Label(task.title, systemImage: "scope")
+            Label(task.title, systemImage: "scope").privacySensitive()
         } else if let m = s.nextMeeting {
-            Label("\(Fmt.time(m.start)) \(m.title)", systemImage: "person.2")
+            Label("\(Fmt.time(m.start)) \(m.title)", systemImage: "person.2").privacySensitive()
         } else {
             Label("今日无待办", systemImage: "checkmark.circle")
         }
@@ -204,11 +207,14 @@ struct NowWidgetView: View {
                     .font(.headline)
                     .lineLimit(1)
                     .widgetAccentable()
+                    .privacySensitive()
             } else {
                 Text("今日无待办").font(.headline)
             }
             if let m = s.nextMeeting {
-                Text("\(m.isLive(at: entry.date) ? "进行中" : Fmt.time(m.start)) \(m.title)").lineLimit(1)
+                Text("\(m.isLive(at: entry.date) ? "进行中" : Fmt.time(m.start)) \(m.title)")
+                    .lineLimit(1)
+                    .privacySensitive()
             }
             if s.remainingCount > 0 {
                 Text("还有 \(s.remainingCount) 项任务").foregroundStyle(.secondary)

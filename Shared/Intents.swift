@@ -48,11 +48,11 @@ struct QuickCaptureIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let context = try SharedStore.context
+        let context = try SharedStore.writeContext()
         let entry = QuickEntryParser().parse(text)
         let result: QuickEntryResult
         do {
-            result = try QuickEntryService.commit(entry, in: context)
+            result = try QuickEntryService.save(entry, in: context)
         } catch QuickEntryError.emptyTitle {
             throw IntentFailure(message: "内容是空的")
         } catch QuickEntryError.projectRequired {
@@ -60,7 +60,7 @@ struct QuickCaptureIntent: AppIntent {
         } catch let QuickEntryError.invalidDate(value) {
             throw IntentFailure(message: "无法识别的日期：\(value)")
         }
-        try SharedStore.save(context)
+        WidgetRefresh.reloadAll()
         switch result {
         case let .task(task):
             let when = task.planDate.map { "（\(Fmt.dayMaybeTime($0))）" } ?? ""
@@ -101,7 +101,7 @@ struct AddTaskIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<TaskEntity> {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw IntentFailure(message: "任务标题是空的") }
-        let context = try SharedStore.context
+        let context = try SharedStore.writeContext()
         let owner = try project.flatMap { try SharedStore.project(id: $0.id, in: context) }
         let task = TaskItem(title: trimmed, priority: priority.priority, project: owner)
         task.schedule(on: date)
@@ -143,7 +143,7 @@ struct AddMeetingIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw IntentFailure(message: "会议主题是空的") }
-        let context = try SharedStore.context
+        let context = try SharedStore.writeContext()
         let owner = try project.flatMap { try SharedStore.project(id: $0.id, in: context) }
         let meeting = Meeting(title: trimmed, startDate: start, durationMinutes: duration,
                               participants: participants ?? "", project: owner)
@@ -169,7 +169,7 @@ struct LogProgressIntent: AppIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw IntentFailure(message: "进展内容是空的") }
-        let context = try SharedStore.context
+        let context = try SharedStore.writeContext()
         guard let owner = try SharedStore.project(id: project.id, in: context) else {
             throw IntentFailure(message: "找不到这个项目")
         }
@@ -196,7 +196,7 @@ struct StartTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let context = try SharedStore.context
+        let context = try SharedStore.writeContext()
         guard let item = try SharedStore.task(id: task.id, in: context), item.isOpen else {
             throw IntentFailure(message: "这个任务已完成或不存在")
         }
@@ -220,9 +220,18 @@ struct CompleteTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let context = try SharedStore.context
+        let context = try SharedStore.writeContext()
         guard let item = try SharedStore.task(id: task.id, in: context) else {
+            WidgetRefresh.reloadAll()
             throw IntentFailure(message: "找不到这个任务")
+        }
+        guard item.status != .cancelled else {
+            WidgetRefresh.reloadAll()
+            return .result(dialog: "「\(item.title)」已取消")
+        }
+        guard item.isOpen else {
+            WidgetRefresh.reloadAll()
+            return .result(dialog: "「\(item.title)」已完成")
         }
         let next = try CurrentTaskService.complete(item, in: context)
         try SharedStore.save(context)
@@ -237,7 +246,7 @@ struct CompleteCurrentTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let context = try SharedStore.context
+        let context = try SharedStore.writeContext()
         guard let current = try CurrentTaskService.current(in: context) else {
             return .result(dialog: "现在没有正在做的任务")
         }
@@ -254,7 +263,7 @@ struct PauseCurrentTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let context = try SharedStore.context
+        let context = try SharedStore.writeContext()
         guard let current = try CurrentTaskService.current(in: context) else {
             return .result(dialog: "现在没有正在做的任务")
         }

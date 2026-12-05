@@ -12,7 +12,7 @@ struct MeetingDetailView: View {
     @State private var generatedMessage: String?
 
     var body: some View {
-        let actionItems = (meeting.actionItems ?? []).sorted { $0.createdAt < $1.createdAt }
+        let actionItems = MeetingService.visibleTasks(meeting.actionItems ?? []).sorted { $0.createdAt < $1.createdAt }
 
         List {
             Section {

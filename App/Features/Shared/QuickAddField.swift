@@ -21,6 +21,7 @@ struct QuickAddField: View {
     @State private var correctedEntry: QuickEntry?
     @State private var reviewing = false
     @FocusState private var focused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private let parser = QuickEntryParser()
 
@@ -29,7 +30,7 @@ struct QuickAddField: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle.fill").foregroundStyle(Color.accentColor)
-                TextField(placeholder, text: $text)
+                TextField(typeSize.isAccessibilitySize ? "快速添加…" : placeholder, text: $text)
                     .textFieldStyle(.plain)
                     .focused($focused)
                     .submitLabel(.done)
@@ -93,8 +94,9 @@ struct QuickAddField: View {
     private func commit() {
         guard !trimmed.isEmpty else { return }
         do {
-            let result = try QuickEntryService.commit(entry, in: context, defaultProject: defaultProject)
-            try? context.save()
+            let captureContext = ModelContext(context.container)
+            defer { withExtendedLifetime(captureContext) {} }
+            let result = try QuickEntryService.save(entry, in: captureContext, defaultProjectID: defaultProject?.id)
             WidgetRefresh.reloadAll()
             onCommit?(result)
             text = ""

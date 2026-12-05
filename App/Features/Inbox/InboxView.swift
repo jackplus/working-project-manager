@@ -4,10 +4,11 @@ import SwiftUI
 
 /// Tasks without a project and without a date: capture first, organize later.
 struct InboxView: View {
+    @Environment(\.focusStoppedAt) private var stoppedAt
     @Query(PlanQueries.openTasks()) private var openTasks: [TaskItem]
 
     var body: some View {
-        let inbox = PlanQueries.inbox(openTasks: openTasks)
+        let inbox = PlanQueries.inbox(openTasks: openTasks, stoppedAt: stoppedAt)
         List {
             Section {
                 QuickAddField(placeholder: "记下任何事，稍后再整理")

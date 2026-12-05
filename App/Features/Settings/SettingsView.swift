@@ -38,14 +38,14 @@ struct SettingsView: View {
                         .textSelection(.enabled)
                 }
                 #if DEBUG
-                Section("调试") {
-                    Button("加载示例数据…") { confirmSampleData = true }
-                }
-                .confirmationDialog(
-                    sync.isEnabled ? "示例数据会同步到你所有登录同一 iCloud 的设备。确定加载？" : "加载示例数据？",
-                    isPresented: $confirmSampleData, titleVisibility: .visible
-                ) {
-                    Button("加载示例数据") { SampleData.populate(context) }
+                if !sync.isEnabled {
+                    Section("调试") {
+                        Button("加载示例数据…") { confirmSampleData = true }
+                    }
+                    .confirmationDialog("在调试数据库中加载示例数据？",
+                                        isPresented: $confirmSampleData, titleVisibility: .visible) {
+                        Button("加载示例数据") { SampleData.populate(context) }
+                    }
                 }
                 #endif
             }

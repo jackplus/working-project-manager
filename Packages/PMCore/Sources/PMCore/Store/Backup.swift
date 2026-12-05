@@ -3,7 +3,7 @@ import SwiftData
 
 /// Plain, versioned copy of all user data. Used for JSON backups independent of iCloud.
 public struct BackupSnapshot: Codable, Sendable, Equatable {
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 
     public var version: Int = Self.currentVersion
     public var exportedAt: Date
@@ -12,6 +12,7 @@ public struct BackupSnapshot: Codable, Sendable, Equatable {
     public var tasks: [TaskRecord]
     public var meetings: [MeetingRecord]
     public var logs: [LogRecord]
+    public var latestFocusStop: Date?
 
     public struct ProjectRecord: Codable, Sendable, Equatable {
         public var id: UUID
@@ -28,6 +29,7 @@ public struct BackupSnapshot: Codable, Sendable, Equatable {
         public var progress: Double
         public var createdAt: Date
         public var updatedAt: Date
+        public var sortIndex: Double?
     }
 
     public struct MilestoneRecord: Codable, Sendable, Equatable {
@@ -37,6 +39,7 @@ public struct BackupSnapshot: Codable, Sendable, Equatable {
         public var dueDate: Date?
         public var isDone: Bool
         public var createdAt: Date
+        public var sortIndex: Double?
     }
 
     public struct TaskRecord: Codable, Sendable, Equatable {
@@ -54,6 +57,12 @@ public struct BackupSnapshot: Codable, Sendable, Equatable {
         public var isCurrent: Bool
         public var createdAt: Date
         public var updatedAt: Date
+        /// Gregorian local calendar days encoded as YYYYMMDD.
+        public var scheduledDay: Int?
+        public var dueDay: Int?
+        public var currentStartedAt: Date?
+        public var sourceActionItemTitle: String?
+        public var sortIndex: Double?
     }
 
     public struct MeetingRecord: Codable, Sendable, Equatable {
@@ -96,11 +105,11 @@ public enum BackupService {
                       priority: $0.priorityRaw, colorHex: $0.colorHex, icon: $0.icon,
                       startDate: $0.startDate, targetDate: $0.targetDate,
                       progressMode: $0.progressModeRaw, manualProgress: $0.manualProgress,
-                      progress: $0.progress, createdAt: $0.createdAt, updatedAt: $0.updatedAt)
+                      progress: $0.progress, createdAt: $0.createdAt, updatedAt: $0.updatedAt, sortIndex: $0.sortIndex)
             },
             milestones: milestones.map {
                 .init(id: $0.id, projectID: $0.project?.id, title: $0.title, dueDate: $0.dueDate,
-                      isDone: $0.isDone, createdAt: $0.createdAt)
+                      isDone: $0.isDone, createdAt: $0.createdAt, sortIndex: $0.sortIndex)
             },
             tasks: tasks.map {
                 .init(id: $0.id, projectID: $0.project?.id, milestoneID: $0.milestone?.id,
@@ -108,7 +117,9 @@ public enum BackupService {
                       status: $0.statusRaw, priority: $0.priorityRaw,
                       scheduledDate: $0.scheduledDate, dueDate: $0.dueDate,
                       completedAt: $0.completedAt, isCurrent: $0.isCurrent,
-                      createdAt: $0.createdAt, updatedAt: $0.updatedAt)
+                      createdAt: $0.createdAt, updatedAt: $0.updatedAt, scheduledDay: $0.scheduledDay,
+                      dueDay: $0.dueDay, currentStartedAt: $0.currentStartedAt,
+                      sourceActionItemTitle: $0.sourceActionItemTitle, sortIndex: $0.sortIndex)
             },
             meetings: meetings.map {
                 .init(id: $0.id, projectID: $0.project?.id, title: $0.title, startDate: $0.startDate,
@@ -119,20 +130,31 @@ public enum BackupService {
             logs: logs.map {
                 .init(id: $0.id, projectID: $0.project?.id, date: $0.date, content: $0.content,
                       progressSnapshot: $0.progressSnapshot)
-            }
+            },
+            latestFocusStop: try CurrentTaskService.stoppedAt(in: context)
         )
     }
 
     public static func jsonData(_ snapshot: BackupSnapshot) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        encoder.dateEncodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var value = encoder.singleValueContainer()
+            try value.encode(date.ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+        }
         return try encoder.encode(snapshot)
     }
 
     public static func decode(_ data: Data) throws -> BackupSnapshot {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let value = try decoder.singleValueContainer()
+            let text = try value.decode(String.self)
+            if let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
+                return date
+            }
+            return try Date(text, strategy: .iso8601)
+        }
         return try decoder.decode(BackupSnapshot.self, from: data)
     }
 
@@ -153,6 +175,8 @@ public enum BackupService {
 
         let projects = try context.fetch(FetchDescriptor<Project>(sortBy: [SortDescriptor(\.sortIndex),
                                                                              SortDescriptor(\.createdAt)]))
+        let stoppedAt = try CurrentTaskService.stoppedAt(in: context)
+        let currentID = try CurrentTaskService.current(in: context)?.id
         out += "\n## 项目\n"
         if projects.isEmpty { out += "\n（无）\n" }
         for project in projects {
@@ -171,12 +195,12 @@ public enum BackupService {
                 }
             }
 
-            let open = PlanQueries.sorted((project.tasks ?? []).filter(\.isOpen), calendar: calendar)
+            let open = PlanQueries.sorted((project.tasks ?? []).filter(\.isOpen), calendar: calendar, stoppedAt: stoppedAt)
             if !open.isEmpty {
                 out += "\n**待办**\n\n"
                 for t in open {
                     var meta: [String] = []
-                    if t.isCurrent { meta.append("正在做") }
+                    if t.id == currentID { meta.append("正在做") }
                     if t.priority == .high { meta.append("高优先级") }
                     if let d = t.planDate(in: calendar) { meta.append(d.formatted(day)) }
                     out += "- [ ] \(oneLine(t.title))\(meta.isEmpty ? "" : "（\(meta.joined(separator: "，"))）")\n"
@@ -200,7 +224,7 @@ public enum BackupService {
             out += line + "\n"
         }
 
-        let inbox = PlanQueries.inbox(openTasks: try context.fetch(PlanQueries.openTasks()))
+        let inbox = PlanQueries.inbox(openTasks: try context.fetch(PlanQueries.openTasks()), stoppedAt: stoppedAt)
         out += "\n## 收件箱\n\n"
         if inbox.isEmpty { out += "（空）\n" }
         for t in inbox { out += "- [ ] \(oneLine(t.title))\n" }

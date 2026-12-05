@@ -14,7 +14,7 @@ public enum PMStore {
     public static let cloudKitContainerID = "iCloud.com.tedji.workingpm"
 
     public static var modelTypes: [any PersistentModel.Type] { [
-        Project.self, Milestone.self, TaskItem.self, Meeting.self, ProgressLog.self,
+        Project.self, Milestone.self, TaskItem.self, Meeting.self, ProgressLog.self, FocusStop.self,
     ] }
 
     public static var schema: Schema { Schema(modelTypes) }
@@ -25,6 +25,8 @@ public enum PMStore {
         /// App Group store without sync. Used by extensions (the main app pushes changes)
         /// and during development before the CloudKit container is set up.
         case localOnly
+        /// A separate disk store for local testing and sample data.
+        case sandbox
         /// Ephemeral store for tests and previews.
         case inMemory
     }
@@ -51,9 +53,9 @@ public enum PMStore {
                 groupContainer: .identifier(appGroupID),
                 cloudKitDatabase: .private(cloudKitContainerID)
             )
-        case .localOnly:
+        case .localOnly, .sandbox:
             configuration = ModelConfiguration(
-                "WorkingPM",
+                mode == .sandbox ? "WorkingPM-Sandbox" : "WorkingPM",
                 schema: schema,
                 groupContainer: .identifier(appGroupID),
                 cloudKitDatabase: .none

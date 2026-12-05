@@ -1,6 +1,6 @@
 # working PM
 
-个人工作 / 项目管理工具，支持 iPhone 和 Mac。当前版本将数据保存在各设备上，iCloud 同步待真机验证后启用。
+个人工作 / 项目管理工具，支持 iPhone 和 Mac。数据保存在本机，并在同一 iCloud 账户的设备之间同步。
 
 - **今日**：正在做的任务、下一次会议、逾期与今日计划、今日已完成
 - **本周**：按天汇总任务和会议，待安排任务一键「安排到」某天
@@ -45,7 +45,7 @@ Debug 构建支持启动参数：`-seedSampleData YES`（空库时填充示例�
 ## iCloud 同步（阶段 3）
 
 同步默认开启：SwiftData 通过 CloudKit **私有数据库**（`iCloud.com.tedji.workingpm`）在同一 Apple ID 的设备间同步。
-设置页（iPhone：今日页右上角云朵图标；Mac：⌘,）显示 iCloud 账户状态、同步状态和同步记录，并可导出 JSON 备份 / Markdown 报告。
+设置页（iPhone：今日页右上角云朵图标；Mac：⌘,）显示 iCloud 账户状态、最近的上传和下载记录，并可导出 JSON 备份 / Markdown 报告。JSON 格式第 2 版保留任务的纯日期、当前任务时间和纪要来源。
 
 ### 首次签名与配置（只需一次）
 
@@ -94,9 +94,22 @@ Siri 示例：「用 working PM 记一下 明天下午3点 和张三沟通 #官�
 - [ ] Mac：菜单栏图标面板可完成/开始任务、可快速输入；⌃⌥N 在其他 App 前台时也能弹出浮窗
 - [ ] Mac 桌面添加小组件（右键桌面 → 编辑小组件）
 
-## 发布前
+## 发布（阶段 5）
 
-CloudKit Console（icloud.developer.apple.com）→ 容器 → Schema → **Deploy Schema Changes to Production**。
-TestFlight / App Store 版本只读取生产环境 schema；部署后字段只能新增，不能删除或改类型。
+已就绪：
+- 隐私清单 `App/PrivacyInfo.xcprivacy`、`Widgets/PrivacyInfo.xcprivacy`（不追踪、不收集数据；UserDefaults 理由 CA92.1）
+- `ITSAppUsesNonExemptEncryption = NO`（上传时无需出口合规问答）
+- Release 构建：iOS 与 macOS 均通过；DEBUG 工具（小组件预览、同步探针、示例数据）不进正式版
+- 开发环境 schema 已包含 `FocusStop`（2026-12-05 用 `-initCloudKitSchema YES` 推送）
+- 打磨：大字号（无障碍尺寸）下会议/任务/项目行改为竖排、本周页自动滚到今天、图标按钮补全 VoiceOver 标签
 
-Debug 启动参数补充：`-disableCloudSync YES`（本次运行只用本地数据库；`-seedSampleData` 仅在此模式下生效，避免示例数据同步到 iCloud）、`-initCloudKitSchema YES`、`-debugScreen settings`、`-syncProbe YES`（每 5 秒把本地库的项目/任务/会议数量和最近 5 条任务打印到 stderr，用于在终端核对同步；iPhone 上用 `xcrun devicectl device process launch --console --terminate-existing --device <UDID> com.tedji.workingpm -syncProbe YES` 查看）。
+发布步骤：
+1. **CloudKit Console**（icloud.developer.apple.com）→ 容器 `iCloud.com.tedji.workingpm` → Schema → **Deploy Schema Changes to Production**。TestFlight / App Store 版本只读取生产环境 schema；部署后字段只能新增，不能删除或改类型。
+2. **App Store Connect** → App → 新建 App：平台勾选 iOS 和 macOS，套装 ID `com.tedji.workingpm`（同一条记录，iPhone 与 Mac 通用购买）。
+3. 上传：`scripts/upload-testflight.sh`（默认 iOS 和 macOS，也可只传 `iOS` 或 `macOS`）。脚本按时间生成递增的构建号，归档后用 App Store Connect API 密钥签名上传；日志在 `build/logs/`。
+   - 凭据只放在本机：`~/.appstoreconnect/working-pm.env`（`ASC_KEY_ID`、`ASC_ISSUER_ID`）和 `~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8`。
+   - 密钥必须是「管理」（Admin）角色，否则无法使用云端托管的分发证书（报 Cloud signing permission error）。
+4. 在 App Store Connect → TestFlight 等构建处理完成（约 5–15 分钟），给自己加为内部测试员。
+5. TestFlight 处理完成后，在 iPhone 的 TestFlight App 和 Mac 的 TestFlight App 安装，用正式环境再跑一遍「双设备验证清单」。
+
+Debug 启动参数补充：`-disableCloudSync YES`（使用独立的 `WorkingPM-Sandbox.store`，在此模式下可用 `-seedSampleData YES`；系统小组件读取正式 App Group 数据库，可用 `-debugScreen widgets` 在 App 内预览调试数据）、`-initCloudKitSchema YES`、`-debugScreen settings`、`-syncProbe YES`（每 5 秒把本地库的项目/任务/会议数量和最近 5 条任务打印到 stderr，用于在终端核对同步；iPhone 上用 `xcrun devicectl device process launch --console --terminate-existing --device <UDID> com.tedji.workingpm -syncProbe YES` 查看）。

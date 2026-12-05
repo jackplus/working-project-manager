@@ -46,8 +46,10 @@
 		BA63BA3C2CFEA0060A93A713 /* ProjectDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34ACD50319BFE46717610080 /* ProjectDetailView.swift */; };
 		BCC18C727F9CBA322D9ADA4F /* MeetingListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 809C73141137AB6E9468091A /* MeetingListView.swift */; };
 		C0742082DFF3E886314384C4 /* GlanceProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F6BB70D8FFD5D5062BD7412 /* GlanceProvider.swift */; };
+		C759C058602D5FA8FFA02A5C /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7E7931DDA92E3EDDF557C617 /* PrivacyInfo.xcprivacy */; };
 		CD8AD7D66678A6B796B20366 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD26D90AF87EDE1318B3B59D /* Intents.swift */; };
 		DA54D2D720DE254321B496DC /* AppRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADAE00D94806D5175D50CD2A /* AppRouter.swift */; };
+		E12C5E004C58CD50C20A8AE6 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = DC41475810A47461030E0243 /* PrivacyInfo.xcprivacy */; };
 		EAD65B9CDBF250F0B8A5C2EB /* WorkingPMWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F02FE7E38B60450B8C43D248 /* WorkingPMWidgets.swift */; };
 		FB387C220B069771E2E43F6E /* Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 901EB665B44F1CBEE643B7A8 /* Formatting.swift */; };
 /* End PBXBuildFile section */
@@ -97,6 +99,7 @@
 		62E54212633A1CE8A647A587 /* WorkingPM-iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "WorkingPM-iOS.entitlements"; sourceTree = "<group>"; };
 		6F6BB70D8FFD5D5062BD7412 /* GlanceProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlanceProvider.swift; sourceTree = "<group>"; };
 		780C3D2E1F9E5DC4B2A6C304 /* TaskRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskRow.swift; sourceTree = "<group>"; };
+		7E7931DDA92E3EDDF557C617 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		809C73141137AB6E9468091A /* MeetingListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingListView.swift; sourceTree = "<group>"; };
 		84B431895D4AF776A0644D32 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		85F1132CE564B765B26AE26E /* ProjectListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectListView.swift; sourceTree = "<group>"; };
@@ -116,6 +119,7 @@
 		C9B7FE932D303FDDF5E7A176 /* NowWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowWidget.swift; sourceTree = "<group>"; };
 		CC2E2A4081A2B4845C249E58 /* SharedStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedStore.swift; sourceTree = "<group>"; };
 		CE414B9DDE5AC6AB4268A1C8 /* WorkingPM.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = WorkingPM.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DC41475810A47461030E0243 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F02FE7E38B60450B8C43D248 /* WorkingPMWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkingPMWidgets.swift; sourceTree = "<group>"; };
 		F9CB4F6AA769ACCCC926C970 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -182,6 +186,7 @@
 				46003089946FC080D0BBC6CA /* AppShortcuts.swift */,
 				5F50F9BA35E6A8DF701F8DBD /* Assets.xcassets */,
 				3284B1D87E21046702C0D8B3 /* Info.plist */,
+				7E7931DDA92E3EDDF557C617 /* PrivacyInfo.xcprivacy */,
 				9B7E36EA22AA772D1D426970 /* RootView.swift */,
 				62E54212633A1CE8A647A587 /* WorkingPM-iOS.entitlements */,
 				17AAB065EB73069ADFE7424A /* WorkingPM-macOS.entitlements */,
@@ -223,6 +228,7 @@
 				6F6BB70D8FFD5D5062BD7412 /* GlanceProvider.swift */,
 				2C30EE9156ECCD8588BDE19C /* Info.plist */,
 				C9B7FE932D303FDDF5E7A176 /* NowWidget.swift */,
+				DC41475810A47461030E0243 /* PrivacyInfo.xcprivacy */,
 				3255FD69611E359ADB05F61B /* TodayWidget.swift */,
 				5C765EAF954CFB5E291FA8E4 /* Widgets-iOS.entitlements */,
 				1256BAF10C0A6A89A750D4BA /* Widgets-macOS.entitlements */,
@@ -324,6 +330,7 @@
 			buildConfigurationList = 35F3EE7A3B49DA08873C0BA2 /* Build configuration list for PBXNativeTarget "WorkingPMWidgets" */;
 			buildPhases = (
 				9546690E3B5A45A86CC2CE64 /* Sources */,
+				58BBE9DFF2A325CFE5FD6D39 /* Resources */,
 				AACF0E423CEE755312A501DC /* Frameworks */,
 			);
 			buildRules = (
@@ -411,6 +418,15 @@
 			files = (
 				3E7830F6B10A0F69CD3F08D2 /* AppIcon.icon in Resources */,
 				A8E26433CCE29587A57E1B91 /* Assets.xcassets in Resources */,
+				C759C058602D5FA8FFA02A5C /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		58BBE9DFF2A325CFE5FD6D39 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E12C5E004C58CD50C20A8AE6 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
