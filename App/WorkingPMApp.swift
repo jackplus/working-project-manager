@@ -56,10 +56,9 @@ struct WorkingPMApp: App {
             }
             CommandMenu("前往") {
                 Button("今日") { router.tab = .today }.keyboardShortcut("1")
-                Button("本周") { router.tab = .week }.keyboardShortcut("2")
+                Button("任务") { router.tab = .tasks }.keyboardShortcut("2")
                 Button("项目") { router.tab = .projects }.keyboardShortcut("3")
                 Button("会议") { router.tab = .meetings }.keyboardShortcut("4")
-                Button("收件箱") { router.tab = .inbox }.keyboardShortcut("5")
                 #if os(macOS)
                 Button("搜索") { router.tab = .search }.keyboardShortcut("f")
                 #endif
@@ -123,7 +122,7 @@ enum AppContainer {
 #if DEBUG
 /// Debug-only launch arguments for screenshots / manual testing:
 /// `-seedSampleData YES` fills an empty store (only with `-disableCloudSync YES`, so sample data never
-/// reaches iCloud), `-initialTab week|projects|meetings|inbox|search`,
+/// reaches iCloud), `-initialTab tasks|projects|meetings|search`,
 /// `-initCloudKitSchema YES` pushes the schema to the CloudKit development environment.
 @MainActor
 enum DebugLaunch {
@@ -134,10 +133,9 @@ enum DebugLaunch {
             SampleData.populate(context)
         }
         switch defaults.string(forKey: "initialTab") {
-        case "week": router.tab = .week
+        case "tasks": router.tab = .tasks
         case "projects": router.tab = .projects
         case "meetings": router.tab = .meetings
-        case "inbox": router.tab = .inbox
         case "search": router.tab = .search
         default: break
         }

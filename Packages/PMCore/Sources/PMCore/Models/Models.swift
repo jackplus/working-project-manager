@@ -203,8 +203,8 @@ public final class TaskItem {
         return gregorian.date(from: DateComponents(year: day / 10_000, month: day / 100 % 100, day: day % 100))
     }
 
-    /// No project and no date: belongs in the inbox.
-    public var isInInbox: Bool { project == nil && scheduledDate == nil && dueDate == nil }
+    /// No project and no date: captured but not organized yet.
+    public var isUnfiled: Bool { project == nil && scheduledDate == nil && dueDate == nil }
 
     public func touch() { updatedAt = Date() }
 }

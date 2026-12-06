@@ -70,7 +70,7 @@ struct ServiceTests {
         #expect(plan.current?.title == "current")
         #expect(plan.overdue.map(\.title) == ["overdue"])
         #expect(plan.today.map(\.title) == ["today", "carried", "dueToday"])
-        #expect(PlanQueries.inbox(openTasks: open).map(\.title) == ["inbox"])
+        #expect(PlanQueries.unfiled(openTasks: open).map(\.title) == ["inbox"])
     }
 
     @Test func weekGrouping() throws {
@@ -88,6 +88,42 @@ struct ServiceTests {
         let week = PlanQueries.week(days: days, tasks: [t], meetings: [m, cancelled], calendar: testCalendar)
         #expect(week[2].tasks.map(\.title) == ["wed"])
         #expect(week[4].meetings.map(\.title) == ["fri meeting"])
+    }
+
+    @Test func timelineBuckets() throws {
+        // testNow is Friday 2026-12-04; the week starts Monday 11-30.
+        let overdue = TaskItem(title: "overdue", dueDate: date(2026, 12, 3))
+        let carried = TaskItem(title: "carried", scheduledDate: date(2026, 12, 1))
+        let tomorrow = TaskItem(title: "tomorrow", scheduledDate: date(2026, 12, 5))
+        let sunday = TaskItem(title: "sunday", dueDate: date(2026, 12, 6))
+        let nextWeek = TaskItem(title: "nextWeek", scheduledDate: date(2026, 12, 9))
+        let earlierDue = TaskItem(title: "earlierDue", scheduledDate: date(2026, 12, 20), dueDate: date(2026, 12, 10))
+        let later = TaskItem(title: "later", scheduledDate: date(2026, 12, 14))
+        let loose = TaskItem(title: "loose")
+        let done = TaskItem(title: "done", scheduledDate: date(2026, 12, 4))
+        done.status = .done
+        let all = [overdue, carried, tomorrow, sunday, nextWeek, earlierDue, later, loose, done]
+        all.forEach(context.insert)
+        try context.save()
+
+        let groups = PlanQueries.timeline(openTasks: all, now: testNow, calendar: testCalendar)
+        let byBucket = Dictionary(uniqueKeysWithValues: groups.map { ($0.bucket, $0.tasks.map(\.title)) })
+        #expect(groups.map(\.bucket) == [.overdue, .today, .tomorrow, .thisWeek, .nextWeek, .later, .unscheduled])
+        #expect(byBucket[.overdue] == ["overdue"])
+        #expect(byBucket[.today] == ["carried"])
+        #expect(byBucket[.tomorrow] == ["tomorrow"])
+        #expect(byBucket[.thisWeek] == ["sunday"])
+        #expect(byBucket[.nextWeek] == ["nextWeek", "earlierDue"])
+        #expect(byBucket[.later] == ["later"])
+        #expect(byBucket[.unscheduled] == ["loose"])
+    }
+
+    @Test func timelineOnSundayPutsMondayInTomorrow() throws {
+        let monday = TaskItem(title: "monday", scheduledDate: date(2026, 12, 7))
+        let tuesday = TaskItem(title: "tuesday", scheduledDate: date(2026, 12, 8))
+        [monday, tuesday].forEach(context.insert)
+        let groups = PlanQueries.timeline(openTasks: [monday, tuesday], now: date(2026, 12, 6, 12), calendar: testCalendar)
+        #expect(groups.map(\.bucket) == [.tomorrow, .nextWeek])
     }
 
     @Test func nextMeetingSkipsEndedAndCancelled() throws {
@@ -188,7 +224,7 @@ struct ServiceTests {
         let day = PlanQueries.today(openTasks: tasks, now: testNow, calendar: testCalendar)
         #expect(day.current?.id == winner.id)
         #expect(day.today.map(\.id) == [scheduled.id])
-        #expect(PlanQueries.inbox(openTasks: tasks).map(\.id) == [inbox.id])
+        #expect(PlanQueries.unfiled(openTasks: tasks).map(\.id) == [inbox.id])
         try CurrentTaskService.pause(winner, in: context)
         #expect(try CurrentTaskService.current(in: context) == nil)
         #expect(tasks.allSatisfy { $0.status == .todo && !$0.isCurrent })
@@ -214,7 +250,7 @@ struct ServiceTests {
         #expect(stop == pauseTime)
         #expect(try CurrentTaskService.current(in: reloaded) == nil)
         let tasks = try reloaded.fetch(PlanQueries.openTasks())
-        #expect(PlanQueries.inbox(openTasks: tasks, stoppedAt: stop).map(\.id) == [offline.id])
+        #expect(PlanQueries.unfiled(openTasks: tasks, stoppedAt: stop).map(\.id) == [offline.id])
         #expect(try GlanceSnapshot.make(in: reloaded, now: pauseTime).current == nil)
 
         let saved = try #require(tasks.first)
@@ -284,6 +320,32 @@ struct ServiceTests {
         try context.save()
         #expect(MeetingService.createActionItemsFromNotes(of: m, in: context).isEmpty)
         #expect(m.actionItems?.count == 3)
+    }
+
+    @Test func movingMeetingCarriesItsOpenActionItems() throws {
+        let old = Project(name: "旧")
+        let new = Project(name: "新")
+        let other = Project(name: "别处")
+        let meeting = Meeting(title: "评审", startDate: testNow, project: old)
+        [old, new, other].forEach(context.insert)
+        context.insert(meeting)
+        let follows = MeetingService.addActionItem("跟进", to: meeting, in: context)
+        let loose = MeetingService.addActionItem("无项目", to: meeting, in: context)
+        loose.project = nil
+        let elsewhere = MeetingService.addActionItem("别处的", to: meeting, in: context)
+        elsewhere.project = other
+        let finished = MeetingService.addActionItem("已完成", to: meeting, in: context)
+        finished.status = .done
+        try context.save()
+
+        MeetingService.setProject(new, for: meeting)
+        #expect(meeting.project === new)
+        #expect(follows.project === new && loose.project === new)
+        #expect(elsewhere.project === other)
+        #expect(finished.project === old)
+
+        MeetingService.setProject(nil, for: meeting)
+        #expect(meeting.project == nil && follows.project == nil)
     }
 
     @Test func offlineActionItemCopiesCoalesceWithoutDroppingDivergentEdits() throws {

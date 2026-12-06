@@ -1,4 +1,5 @@
 import PMCore
+import SwiftData
 import SwiftUI
 
 
@@ -67,6 +68,23 @@ struct ProgressLine: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 36, alignment: .trailing)
+        }
+    }
+}
+
+/// "移到项目" submenu for tasks and meetings; a project is always optional.
+struct ProjectChoiceMenu: View {
+    let current: Project?
+    let choose: (Project?) -> Void
+    @Query(PlanQueries.openProjects()) private var projects: [Project]
+
+    var body: some View {
+        Menu("移到项目", systemImage: "folder") {
+            Button("无项目") { choose(nil) }.disabled(current == nil)
+            if !projects.isEmpty { Divider() }
+            ForEach(projects) { project in
+                Button(project.name) { choose(project) }.disabled(project.id == current?.id)
+            }
         }
     }
 }

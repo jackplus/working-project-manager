@@ -36,6 +36,13 @@ struct SettingsView: View {
                     LabeledContent("版本", value: Self.version)
                     LabeledContent("iCloud 容器", value: PMStore.cloudKitContainerID)
                         .textSelection(.enabled)
+                    // Xcode builds talk to the CloudKit development database; TestFlight and
+                    // App Store builds to production. The two never see each other's data.
+                    #if DEBUG
+                    LabeledContent("iCloud 环境", value: "开发（Xcode 构建，与 TestFlight 版数据不互通）")
+                    #else
+                    LabeledContent("iCloud 环境", value: "正式")
+                    #endif
                 }
                 #if DEBUG
                 if !sync.isEnabled {

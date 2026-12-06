@@ -159,7 +159,7 @@ public enum BackupService {
     }
 
     /// Human-readable status report: projects with milestones, open tasks and recent logs,
-    /// upcoming meetings and the inbox.
+    /// upcoming meetings and unfiled tasks.
     public static func markdown(
         in context: ModelContext,
         now: Date = Date(),
@@ -224,10 +224,10 @@ public enum BackupService {
             out += line + "\n"
         }
 
-        let inbox = PlanQueries.inbox(openTasks: try context.fetch(PlanQueries.openTasks()), stoppedAt: stoppedAt)
-        out += "\n## 收件箱\n\n"
-        if inbox.isEmpty { out += "（空）\n" }
-        for t in inbox { out += "- [ ] \(oneLine(t.title))\n" }
+        let unfiled = PlanQueries.unfiled(openTasks: try context.fetch(PlanQueries.openTasks()), stoppedAt: stoppedAt)
+        out += "\n## 未归类任务（无项目、无日期）\n\n"
+        if unfiled.isEmpty { out += "（无）\n" }
+        for t in unfiled { out += "- [ ] \(oneLine(t.title))\n" }
         return out
     }
 }

@@ -159,6 +159,20 @@ public enum MeetingService {
         }
     }
 
+    /// Moves a meeting to another project (or none). Its open action items follow when they
+    /// were in the meeting's old project or in none, so the meeting and its follow-ups stay together.
+    public static func setProject(_ project: Project?, for meeting: Meeting) {
+        let old = meeting.project
+        guard old?.id != project?.id else { return }
+        for task in meeting.actionItems ?? [] where task.isOpen && (task.project == nil || task.project?.id == old?.id) {
+            task.project = project
+            if task.milestone?.project?.id != project?.id { task.milestone = nil }
+            task.touch()
+        }
+        meeting.project = project
+        meeting.touch()
+    }
+
     /// Creates an action item for a meeting; it inherits the meeting's project.
     @discardableResult
     public static func addActionItem(

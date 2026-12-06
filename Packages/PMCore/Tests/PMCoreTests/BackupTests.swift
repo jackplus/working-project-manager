@@ -86,6 +86,6 @@ struct BackupTests {
         #expect(md.contains("- [ ] MVP 可用"))
         #expect(md.contains("- [ ] 实现数据模型（正在做，高优先级"))
         #expect(md.contains("项目周会"))
-        #expect(md.contains("## 收件箱\n\n- [ ] 买显示器支架"))
+        #expect(md.contains("## 未归类任务（无项目、无日期）\n\n- [ ] 买显示器支架"))
     }
 }

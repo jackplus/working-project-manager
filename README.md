@@ -2,12 +2,13 @@
 
 个人工作 / 项目管理工具，支持 iPhone 和 Mac。数据保存在本机，并在同一 iCloud 账户的设备之间同步。
 
-- **今日**：正在做的任务、下一次会议、逾期与今日计划、今日已完成
-- **本周**：按天汇总任务和会议，待安排任务一键「安排到」某天
+- **今日**：顶部快速添加；正在做的任务、下一次会议、逾期与今日计划、今日已完成
+- **任务**：全部待办按「已逾期 / 今天 / 明天 / 本周 / 下周 / 以后 / 未安排」或按项目分组，可按项目筛选，近 7 天已完成
 - **项目**：进度、里程碑、任务、关联会议、进展日志
 - **会议**：下一次会议卡片、议题与纪要，纪要中的 `- [ ] xxx` 一键生成行动项
-- **收件箱**：先记下来，稍后分配项目或日期
 - **快速添加**：`明天下午3点 和张三对齐需求 #项目 !高` 自动识别时间、项目、优先级和类型，可在添加前修改
+
+项目是可选的归属：任务和会议都可以不属于任何项目。新建/编辑任务时可选项目、里程碑和关联会议（选了项目会议会自动归入该项目）；任务和会议的右键/长按菜单有「移到项目」；会议换项目时，未完成的行动项一起移动。
 
 ## 技术栈
 
@@ -35,7 +36,7 @@ xcodebuild -scheme WorkingPM -destination 'platform=iOS Simulator,name=iPhone 18
   CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
 ```
 
-Debug 构建支持启动参数：`-seedSampleData YES`（空库时填充示例数据）、`-initialTab week|projects|meetings|inbox`、
+Debug 构建支持启动参数：`-seedSampleData YES`（空库时填充示例数据）、`-initialTab tasks|projects|meetings|search`、
 `-debugScreen project|meeting|taskEditor|meetingEditor|projectEditor`。
 
 ## CloudKit 模型约束
@@ -111,5 +112,6 @@ Siri 示例：「用 working PM 记一下 明天下午3点 和张三沟通 #官�
    - 密钥必须是「管理」（Admin）角色，否则无法使用云端托管的分发证书（报 Cloud signing permission error）。
 4. 在 App Store Connect → TestFlight 等构建处理完成（约 5–15 分钟），给自己加为内部测试员。
 5. TestFlight 处理完成后，在 iPhone 的 TestFlight App 和 Mac 的 TestFlight App 安装，用正式环境再跑一遍「双设备验证清单」。
+   - **两端都必须是 TestFlight 版**。Xcode 构建（Debug）连接 CloudKit 开发环境，TestFlight/App Store 版连接正式环境，两边数据互不可见。Mac 上先退出并删除 `/Applications` 里的 Xcode 版，再从 TestFlight 安装。设置页「关于 → iCloud 环境」会显示当前是哪个环境。
 
 Debug 启动参数补充：`-disableCloudSync YES`（使用独立的 `WorkingPM-Sandbox.store`，在此模式下可用 `-seedSampleData YES`；系统小组件读取正式 App Group 数据库，可用 `-debugScreen widgets` 在 App 内预览调试数据）、`-initCloudKitSchema YES`、`-debugScreen settings`、`-syncProbe YES`（每 5 秒把本地库的项目/任务/会议数量和最近 5 条任务打印到 stderr，用于在终端核对同步；iPhone 上用 `xcrun devicectl device process launch --console --terminate-existing --device <UDID> com.tedji.workingpm -syncProbe YES` 查看）。

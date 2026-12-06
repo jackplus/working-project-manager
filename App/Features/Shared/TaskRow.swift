@@ -82,8 +82,8 @@ struct TaskRow: View {
             let overdue = due < Calendar.current.startOfDay(for: .now)
             items.append(.init(text: "截止 \(Fmt.day(due))", icon: "flag", color: overdue ? .red : .secondary))
         }
-        if task.sourceMeeting != nil {
-            items.append(.init(text: "会议", icon: "person.2", color: .secondary))
+        if let meeting = task.sourceMeeting {
+            items.append(.init(text: meeting.title, icon: "person.2", color: .secondary))
         }
         if let done = task.completedAt, task.status == .done {
             items.append(.init(text: "\(Fmt.dayMaybeTime(done)) 完成", icon: "checkmark", color: .secondary))
@@ -128,6 +128,11 @@ struct TaskRow: View {
                 Divider()
                 Button("清除计划日期") { task.schedule(on: nil) }
             }
+        }
+        ProjectChoiceMenu(current: task.project) { project in
+            task.project = project
+            if task.milestone?.project != project { task.milestone = nil }
+            task.touch()
         }
         Divider()
         Button("删除", systemImage: "trash", role: .destructive, action: deleteTask)
@@ -196,6 +201,9 @@ struct MeetingRow: View {
             if meeting.status == .held {
                 Image(systemName: "checkmark.seal").foregroundStyle(.green)
             }
+        }
+        .contextMenu {
+            ProjectChoiceMenu(current: meeting.project) { MeetingService.setProject($0, for: meeting) }
         }
     }
 }

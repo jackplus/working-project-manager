@@ -88,13 +88,6 @@ struct TodayView: View {
         .navigationTitle("今日")
         .toolbar {
             ToolbarItem { SyncStatusButton() }
-            #if os(iOS)
-            ToolbarItem {
-                NavigationLink { SearchView() } label: {
-                    Label("搜索", systemImage: "magnifyingglass")
-                }
-            }
-            #endif
             ToolbarItem { AddMenu(date: startOfToday) }
         }
     }

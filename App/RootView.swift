@@ -18,14 +18,13 @@ struct RootView: View {
         @Bindable var router = router
         let stoppedAt = focusStops.first?.date
         let current = CurrentTaskService.current(in: openTasks, stoppedAt: stoppedAt)
-        let inboxCount = PlanQueries.inbox(openTasks: openTasks, stoppedAt: stoppedAt).count
 
         TabView(selection: $router.tab) {
             Tab("今日", systemImage: "sun.max", value: AppTab.today) {
                 NavigationStack { TodayView().appDestinations() }
             }
-            Tab("本周", systemImage: "calendar", value: AppTab.week) {
-                NavigationStack { WeekView().appDestinations() }
+            Tab("任务", systemImage: "checklist", value: AppTab.tasks) {
+                NavigationStack { TaskListView().appDestinations() }
             }
             Tab("项目", systemImage: "folder", value: AppTab.projects) {
                 NavigationStack { ProjectListView().appDestinations() }
@@ -33,16 +32,9 @@ struct RootView: View {
             Tab("会议", systemImage: "person.2", value: AppTab.meetings) {
                 NavigationStack { MeetingListView().appDestinations() }
             }
-            Tab("收件箱", systemImage: "tray", value: AppTab.inbox) {
-                NavigationStack { InboxView().appDestinations() }
-            }
-            .badge(inboxCount)
-            #if os(macOS)
-            // iPhone shows at most 5 tabs; there search lives in the Today toolbar instead.
             Tab(value: AppTab.search, role: .search) {
                 NavigationStack { SearchView().appDestinations() }
             }
-            #endif
         }
         .tabViewStyle(.sidebarAdaptable)
         .environment(\.currentTaskID, current?.id)

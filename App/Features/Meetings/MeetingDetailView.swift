@@ -30,6 +30,13 @@ struct MeetingDetailView: View {
                 }
                 if let project = meeting.project {
                     NavigationLink(value: project) { ProjectTag(project: project) }
+                        .contextMenu {
+                            ProjectChoiceMenu(current: project) { MeetingService.setProject($0, for: meeting) }
+                        }
+                } else {
+                    ProjectChoiceMenu(current: nil) { MeetingService.setProject($0, for: meeting) }
+                        .labelStyle(.titleAndIcon)
+                        .foregroundStyle(.secondary)
                 }
                 Picker("状态", selection: $meeting.status) {
                     ForEach(MeetingStatus.allCases) { Text($0.title).tag($0) }

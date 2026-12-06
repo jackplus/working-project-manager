@@ -38,13 +38,23 @@ struct ProjectDetailView: View {
                 }
             }
 
-            Section("任务 · \(openTasks.count) 个待办") {
-                QuickAddField(placeholder: "添加任务：周五 提交方案 !高", defaultProject: project)
+            Section {
+                if openTasks.isEmpty && doneTasks.isEmpty { EmptyRow(text: "暂无任务") }
                 ForEach(openTasks) { TaskRow(task: $0, showProject: false) }
                 if !doneTasks.isEmpty {
                     DisclosureGroup("已完成 \(doneTasks.count)", isExpanded: $showDoneTasks) {
                         ForEach(doneTasks) { TaskRow(task: $0, showProject: false) }
                     }
+                }
+            } header: {
+                HStack {
+                    Text("任务 · \(openTasks.count) 个待办")
+                    Spacer()
+                    Button("新建任务", systemImage: "plus") {
+                        router.newItem = .task(project: project, date: nil)
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
                 }
             }
 

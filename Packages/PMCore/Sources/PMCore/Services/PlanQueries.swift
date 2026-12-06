@@ -113,10 +113,70 @@ public enum PlanQueries {
     }
 
     /// Open tasks with no project and no date (excluding the one being worked on).
-    public static func inbox(openTasks: [TaskItem], stoppedAt: Date? = nil) -> [TaskItem] {
+    public static func unfiled(openTasks: [TaskItem], stoppedAt: Date? = nil) -> [TaskItem] {
         let current = CurrentTaskService.current(in: openTasks, stoppedAt: stoppedAt)
-        return MeetingService.visibleTasks(openTasks).filter { $0.isOpen && $0.id != current?.id && $0.isInInbox }
+        return MeetingService.visibleTasks(openTasks).filter { $0.isOpen && $0.id != current?.id && $0.isUnfiled }
             .sorted { $0.createdAt > $1.createdAt }
+    }
+
+    /// Time buckets for the task list, in display order.
+    public enum TaskBucket: String, CaseIterable, Sendable {
+        case overdue, today, tomorrow, thisWeek, nextWeek, later, unscheduled
+
+        public var title: String {
+            switch self {
+            case .overdue: "已逾期"
+            case .today: "今天"
+            case .tomorrow: "明天"
+            case .thisWeek: "本周"
+            case .nextWeek: "下周"
+            case .later: "以后"
+            case .unscheduled: "未安排"
+            }
+        }
+    }
+
+    public struct TaskGroup: Identifiable {
+        public var bucket: TaskBucket
+        public var tasks: [TaskItem]
+        public var id: TaskBucket { bucket }
+    }
+
+    /// Open tasks grouped by when they need attention: overdue, today (including carried-over),
+    /// tomorrow, the rest of this week, next week, later, and no date. Empty groups are omitted.
+    /// A task with both dates is placed by the earlier one, matching the Today view.
+    public static func timeline(
+        openTasks: [TaskItem], now: Date = Date(), calendar: Calendar = .current, stoppedAt: Date? = nil
+    ) -> [TaskGroup] {
+        let current = CurrentTaskService.current(in: openTasks, stoppedAt: stoppedAt)
+        let startOfToday = calendar.startOfDay(for: now)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday)!
+        let dayAfter = calendar.date(byAdding: .day, value: 2, to: startOfToday)!
+        let nextWeek = calendar.date(byAdding: .day, value: 7, to: startOfWeek(containing: now, calendar: calendar))!
+        let weekAfter = calendar.date(byAdding: .day, value: 7, to: nextWeek)!
+
+        var buckets: [TaskBucket: [TaskItem]] = [:]
+        for task in MeetingService.visibleTasks(openTasks) where task.isOpen {
+            let due = task.dueDate(in: calendar)
+            let key = [task.scheduledDate(in: calendar), due].compactMap { $0 }.min()
+            let bucket: TaskBucket
+            if let due, due < startOfToday {
+                bucket = .overdue
+            } else if let key {
+                bucket = key < tomorrow ? .today
+                    : key < dayAfter ? .tomorrow
+                    : key < nextWeek ? .thisWeek
+                    : key < weekAfter ? .nextWeek
+                    : .later
+            } else {
+                bucket = .unscheduled
+            }
+            buckets[bucket, default: []].append(task)
+        }
+        return TaskBucket.allCases.compactMap { bucket in
+            guard let tasks = buckets[bucket], !tasks.isEmpty else { return nil }
+            return TaskGroup(bucket: bucket, tasks: sorted(tasks, calendar: calendar, current: current))
+        }
     }
 
     /// The 7 days of the (Monday-based) week containing `date`.

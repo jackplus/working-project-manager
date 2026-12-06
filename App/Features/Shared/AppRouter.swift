@@ -3,7 +3,7 @@ import PMCore
 import SwiftUI
 
 enum AppTab: Hashable {
-    case today, week, projects, meetings, inbox, search
+    case today, tasks, projects, meetings, search
 }
 
 /// What the global "new item" sheet should create.

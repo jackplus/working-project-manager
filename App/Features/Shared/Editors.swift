@@ -15,6 +15,7 @@ struct TaskEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: [SortDescriptor(\Project.sortIndex), SortDescriptor(\Project.createdAt)])
     private var allProjects: [Project]
+    @Query(sort: \Meeting.startDate, order: .reverse) private var allMeetings: [Meeting]
 
     let task: TaskItem?
 
@@ -27,6 +28,7 @@ struct TaskEditor: View {
         var dueDate: Date?
         var project: Project?
         var milestone: Milestone?
+        var meeting: Meeting?
     }
 
     @State private var original: Fields
@@ -44,7 +46,8 @@ struct TaskEditor: View {
             scheduledDate: task?.scheduledDate(in: .current) ?? date,
             dueDate: task?.dueDate(in: .current),
             project: task?.project ?? project,
-            milestone: task?.milestone
+            milestone: task?.milestone,
+            meeting: task?.sourceMeeting
         )
         _original = State(initialValue: fields)
         _draft = State(initialValue: fields)
@@ -52,6 +55,18 @@ struct TaskEditor: View {
 
     private var projects: [Project] {
         allProjects.filter { $0.status.isOpen || $0 == draft.project }
+    }
+
+    /// Meetings worth offering: the selected project's (or recent and upcoming ones when there is
+    /// no project), plus whichever is linked already.
+    private var meetings: [Meeting] {
+        let monthAgo = Calendar.current.date(byAdding: .day, value: -30, to: .now)!
+        let candidates = allMeetings.filter { m in
+            m.status != .cancelled && (draft.project.map { m.project == $0 } ?? (m.startDate >= monthAgo))
+        }
+        let list = Array(candidates.prefix(30))
+        if let linked = draft.meeting, !list.contains(linked) { return [linked] + list }
+        return list
     }
 
     var body: some View {
@@ -63,10 +78,12 @@ struct TaskEditor: View {
                 }
                 Section {
                     Picker("项目", selection: $draft.project) {
-                        Text("无（收件箱）").tag(Project?.none)
+                        Text("无项目").tag(Project?.none)
                         ForEach(projects) { Text($0.name).tag(Optional($0)) }
                     }
-                    .onChange(of: draft.project) { draft.milestone = nil }
+                    .onChange(of: draft.project) {
+                        if draft.milestone?.project != draft.project { draft.milestone = nil }
+                    }
                     if let milestones = draft.project?.milestones, !milestones.isEmpty {
                         Picker("里程碑", selection: $draft.milestone) {
                             Text("无").tag(Milestone?.none)
@@ -75,6 +92,24 @@ struct TaskEditor: View {
                             }
                         }
                     }
+                    Picker("关联会议", selection: $draft.meeting) {
+                        Text("无").tag(Meeting?.none)
+                        ForEach(meetings) { m in
+                            Text("\(Fmt.day(m.startDate)) \(m.title)").tag(Optional(m))
+                        }
+                    }
+                    .onChange(of: draft.meeting) {
+                        // Picking a project meeting files a loose task under that project too.
+                        if draft.project == nil, let project = draft.meeting?.project, project.status.isOpen {
+                            draft.project = project
+                        }
+                    }
+                } header: {
+                    Text("归属（可选）")
+                } footer: {
+                    Text("任务可以不属于任何项目；选了会议的任务会出现在该会议的行动项里。")
+                }
+                Section {
                     Picker("优先级", selection: $draft.priority) {
                         ForEach(Priority.allCases) { Text($0.title).tag($0) }
                     }
@@ -129,8 +164,9 @@ struct TaskEditor: View {
         let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let projectChanged = draft.project != original.project
         let selectedProject = projectChanged || task == nil ? draft.project : task?.project
-        if projectChanged || draft.milestone != original.milestone || task == nil {
+        if projectChanged || draft.milestone != original.milestone || draft.meeting != original.meeting || task == nil {
             if selectedProject?.isAvailableForEditing == false || draft.milestone?.isAvailableForEditing == false ||
+                (draft.meeting != original.meeting && draft.meeting?.isAvailableForEditing == false) ||
                 (draft.milestone != nil && draft.milestone?.project != selectedProject) {
                 recordUnavailable = true
                 return
@@ -155,6 +191,12 @@ struct TaskEditor: View {
                 task.milestone = nil
             }
             changes.apply(\.milestone, to: \.milestone)
+            changes.apply(\.meeting) { meeting in
+                // A task re-linked by hand is no longer the copy of a checklist line.
+                task.sourceActionItemTitle = nil
+                task.sourceMeeting = meeting
+                meeting?.touch()
+            }
             changes.apply(\.status) { status in
                 if status != .doing { task.isCurrent = false }
                 task.status = status
@@ -166,6 +208,10 @@ struct TaskEditor: View {
             task.setDueDay(draft.dueDate)
             task.milestone = draft.milestone
             context.insert(task)
+            if let meeting = draft.meeting {
+                task.sourceMeeting = meeting
+                meeting.touch()
+            }
         }
         dismiss()
     }
@@ -244,13 +290,17 @@ struct MeetingEditor: View {
                 }
                 Section {
                     Picker("项目", selection: $draft.project) {
-                        Text("无").tag(Project?.none)
+                        Text("无项目").tag(Project?.none)
                         ForEach(projects) { Text($0.name).tag(Optional($0)) }
                     }
                     if meeting != nil {
                         Picker("状态", selection: $draft.status) {
                             ForEach(MeetingStatus.allCases) { Text($0.title).tag($0) }
                         }
+                    }
+                } footer: {
+                    if meeting?.actionItems?.contains(where: \.isOpen) == true, draft.project != original.project {
+                        Text("未完成的行动项会一起移到新项目。")
                     }
                 }
                 Section("议题") {
@@ -299,7 +349,7 @@ struct MeetingEditor: View {
             changes.apply(\.participants, to: \.participants)
             changes.apply(\.location, to: \.location)
             changes.apply(\.agenda, to: \.agenda)
-            changes.apply(\.project, to: \.project)
+            changes.apply(\.project) { MeetingService.setProject($0, for: meeting) }
             changes.apply(\.status, to: \.status)
             if changes.hasChanges { meeting.touch() }
         } else {
