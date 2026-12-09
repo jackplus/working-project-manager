@@ -173,6 +173,21 @@ public enum MeetingService {
         meeting.touch()
     }
 
+    /// Re-links or unlinks a task's source meeting, removing any coalesced offline duplicates
+    /// in the old meeting so they do not resurface when this task detaches.
+    public static func setMeeting(_ meeting: Meeting?, for task: TaskItem, in context: ModelContext) {
+        let old = task.sourceMeeting
+        let duplicates = generatedPeers(of: task).filter {
+            $0.id != task.id && visibleActionItem(for: $0).id == task.id
+        }
+        for duplicate in duplicates { context.delete(duplicate) }
+        // A task re-linked by hand is no longer the copy of a checklist line.
+        task.sourceActionItemTitle = nil
+        task.sourceMeeting = meeting
+        old?.touch()
+        meeting?.touch()
+    }
+
     /// Creates an action item for a meeting; it inherits the meeting's project.
     @discardableResult
     public static func addActionItem(

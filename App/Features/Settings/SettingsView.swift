@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 #if os(macOS)
 import KeyboardShortcuts
+import Security
 #endif
 
 struct SettingsView: View {
@@ -36,13 +37,9 @@ struct SettingsView: View {
                     LabeledContent("版本", value: Self.version)
                     LabeledContent("iCloud 容器", value: PMStore.cloudKitContainerID)
                         .textSelection(.enabled)
-                    // Xcode builds talk to the CloudKit development database; TestFlight and
-                    // App Store builds to production. The two never see each other's data.
-                    #if DEBUG
-                    LabeledContent("iCloud 环境", value: "开发（Xcode 构建，与 TestFlight 版数据不互通）")
-                    #else
-                    LabeledContent("iCloud 环境", value: "正式")
-                    #endif
+                    // Xcode/development-signed builds talk to the CloudKit development database;
+                    // TestFlight and App Store builds talk to production. The two never see each other's data.
+                    LabeledContent("iCloud 环境", value: Self.cloudKitEnvironmentLabel)
                 }
                 #if DEBUG
                 if !sync.isEnabled {
@@ -167,6 +164,44 @@ struct SettingsView: View {
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return "\(short) (\(build))"
+    }
+
+    private static var cloudKitEnvironmentLabel: String {
+        if let env = signedCloudKitEnvironment {
+            return env == "Production" ? "正式" : "开发（Xcode 构建，与 TestFlight 版数据不互通）"
+        }
+        #if DEBUG
+        return "开发（Xcode 构建，与 TestFlight 版数据不互通）"
+        #else
+        return "正式"
+        #endif
+    }
+
+    private static var signedCloudKitEnvironment: String? {
+        #if os(macOS)
+        guard let task = SecTaskCreateFromSelf(nil) else { return nil }
+        for key in ["com.apple.developer.icloud-container-environment", "com.apple.developer.aps-environment"] {
+            if let value = SecTaskCopyValueForEntitlement(task, key as CFString, nil) as? String {
+                return value.caseInsensitiveCompare("production") == .orderedSame ? "Production" : "Development"
+            }
+        }
+        return nil
+        #else
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url),
+              let text = String(data: data, encoding: .isoLatin1),
+              let start = text.range(of: "<plist"),
+              let end = text.range(of: "</plist>") else { return nil }
+        let plistData = Data(text[start.lowerBound..<end.upperBound].utf8)
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any] else { return nil }
+        for key in ["com.apple.developer.icloud-container-environment", "aps-environment"] {
+            if let value = entitlements[key] as? String {
+                return value.caseInsensitiveCompare("production") == .orderedSame ? "Production" : "Development"
+            }
+        }
+        return nil
+        #endif
     }
 }
 

@@ -224,10 +224,20 @@ public enum BackupService {
             out += line + "\n"
         }
 
-        let unfiled = PlanQueries.unfiled(openTasks: try context.fetch(PlanQueries.openTasks()), stoppedAt: stoppedAt)
-        out += "\n## 未归类任务（无项目、无日期）\n\n"
-        if unfiled.isEmpty { out += "（无）\n" }
-        for t in unfiled { out += "- [ ] \(oneLine(t.title))\n" }
+        let loose = PlanQueries.sorted(
+            try context.fetch(PlanQueries.openTasks()).filter { $0.project == nil },
+            calendar: calendar,
+            stoppedAt: stoppedAt
+        )
+        out += "\n## 无项目待办\n\n"
+        if loose.isEmpty { out += "（无）\n" }
+        for t in loose {
+            var meta: [String] = []
+            if t.id == currentID { meta.append("正在做") }
+            if t.priority == .high { meta.append("高优先级") }
+            if let d = t.planDate(in: calendar) { meta.append(d.formatted(day)) }
+            out += "- [ ] \(oneLine(t.title))\(meta.isEmpty ? "" : "（\(meta.joined(separator: "，"))）")\n"
+        }
         return out
     }
 }

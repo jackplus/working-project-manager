@@ -59,9 +59,7 @@ struct WorkingPMApp: App {
                 Button("任务") { router.tab = .tasks }.keyboardShortcut("2")
                 Button("项目") { router.tab = .projects }.keyboardShortcut("3")
                 Button("会议") { router.tab = .meetings }.keyboardShortcut("4")
-                #if os(macOS)
                 Button("搜索") { router.tab = .search }.keyboardShortcut("f")
-                #endif
             }
         }
 

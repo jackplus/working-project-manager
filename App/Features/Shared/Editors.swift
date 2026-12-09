@@ -65,7 +65,7 @@ struct TaskEditor: View {
             m.status != .cancelled && (draft.project.map { m.project == $0 } ?? (m.startDate >= monthAgo))
         }
         let list = Array(candidates.prefix(30))
-        if let linked = draft.meeting, !list.contains(linked) { return [linked] + list }
+        if let linked = draft.meeting, linked.isAvailableForEditing, !list.contains(linked) { return [linked] + list }
         return list
     }
 
@@ -163,14 +163,20 @@ struct TaskEditor: View {
         }
         let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let projectChanged = draft.project != original.project
+        let milestoneChanged = draft.milestone != original.milestone
+        let meetingChanged = draft.meeting != original.meeting
         let selectedProject = projectChanged || task == nil ? draft.project : task?.project
-        if projectChanged || draft.milestone != original.milestone || draft.meeting != original.meeting || task == nil {
-            if selectedProject?.isAvailableForEditing == false || draft.milestone?.isAvailableForEditing == false ||
-                (draft.meeting != original.meeting && draft.meeting?.isAvailableForEditing == false) ||
-                (draft.milestone != nil && draft.milestone?.project != selectedProject) {
+        if projectChanged || milestoneChanged || task == nil {
+            if selectedProject?.isAvailableForEditing == false ||
+                ((milestoneChanged || task == nil) && draft.milestone?.isAvailableForEditing == false) ||
+                ((milestoneChanged || task == nil) && draft.milestone != nil && draft.milestone?.project != selectedProject) {
                 recordUnavailable = true
                 return
             }
+        }
+        if (meetingChanged || task == nil), draft.meeting?.isAvailableForEditing == false {
+            recordUnavailable = true
+            return
         }
 
         if let task {
@@ -192,10 +198,7 @@ struct TaskEditor: View {
             }
             changes.apply(\.milestone, to: \.milestone)
             changes.apply(\.meeting) { meeting in
-                // A task re-linked by hand is no longer the copy of a checklist line.
-                task.sourceActionItemTitle = nil
-                task.sourceMeeting = meeting
-                meeting?.touch()
+                MeetingService.setMeeting(meeting, for: task, in: context)
             }
             changes.apply(\.status) { status in
                 if status != .doing { task.isCurrent = false }

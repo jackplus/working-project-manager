@@ -31,7 +31,7 @@ struct TaskListView: View {
     }
 
     private func content(now: Date) -> some View {
-        let tasks = openTasks.filter(matchesFilter)
+        let tasks = MeetingService.visibleTasks(openTasks).filter(matchesFilter)
         let calendar = Calendar.current
         let weekAgo = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now))!
         let recentlyDone = MeetingService.visibleTasks(completedTasks)
@@ -46,7 +46,7 @@ struct TaskListView: View {
             if !recentlyDone.isEmpty {
                 Section {
                     if showDone {
-                        ForEach(recentlyDone) { TaskRow(task: $0, showProject: grouping == .time) }
+                        ForEach(recentlyDone) { TaskRow(task: $0, showProject: filter == .all) }
                     }
                 } header: {
                     Button {
@@ -77,6 +77,11 @@ struct TaskListView: View {
         .toolbar {
             ToolbarItem { viewMenu }
             ToolbarItem { AddMenu(project: filteredProject) }
+        }
+        .onChange(of: projects.map(\.id)) {
+            if case let .project(id) = filter, !projects.contains(where: { $0.id == id }) {
+                filter = .all
+            }
         }
     }
 

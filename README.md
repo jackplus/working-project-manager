@@ -16,7 +16,7 @@ SwiftUI（iOS 26 / macOS 26 多平台单 target）· SwiftData · CloudKit · Xc
 
 ```
 project.yml            # XcodeGen 工程定义（改完运行 xcodegen generate）
-App/                   # SwiftUI App（Features/Today, Week, Projects, Meetings, Inbox, Search, Shared）
+App/                   # SwiftUI App（Features/Today, Tasks, Projects, Meetings, Search, Shared）
 Packages/PMCore/       # 模型 + 业务逻辑（App 与未来的小组件/扩展共用）
 ```
 

@@ -100,5 +100,8 @@ struct NextMeetingCard: View {
         }
         .font(.subheadline)
         .padding(.vertical, 4)
+        .contextMenu {
+            ProjectChoiceMenu(current: meeting.project) { MeetingService.setProject($0, for: meeting) }
+        }
     }
 }

@@ -61,7 +61,7 @@ struct TaskRow: View {
                     Label("正在做", systemImage: "play.fill").foregroundStyle(Color.accentColor)
                 }
                 if showProject, let project = task.project { ProjectTag(project: project) }
-                ForEach(items, id: \.text) { item in
+                ForEach(items, id: \.icon) { item in
                     Label(item.text, systemImage: item.icon).foregroundStyle(item.color)
                 }
             }

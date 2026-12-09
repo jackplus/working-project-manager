@@ -93,7 +93,12 @@ struct ServiceTests {
     @Test func timelineBuckets() throws {
         // testNow is Friday 2026-12-04; the week starts Monday 11-30.
         let overdue = TaskItem(title: "overdue", dueDate: date(2026, 12, 3))
+        let overdueRescheduled = TaskItem(title: "overdueRescheduled", scheduledDate: date(2026, 12, 5), dueDate: date(2026, 12, 3))
         let carried = TaskItem(title: "carried", scheduledDate: date(2026, 12, 1))
+        let today = TaskItem(title: "today", scheduledDate: date(2026, 12, 4, 18))
+        today.isCurrent = true
+        today.status = .doing
+        today.currentStartedAt = testNow
         let tomorrow = TaskItem(title: "tomorrow", scheduledDate: date(2026, 12, 5))
         let sunday = TaskItem(title: "sunday", dueDate: date(2026, 12, 6))
         let nextWeek = TaskItem(title: "nextWeek", scheduledDate: date(2026, 12, 9))
@@ -102,20 +107,39 @@ struct ServiceTests {
         let loose = TaskItem(title: "loose")
         let done = TaskItem(title: "done", scheduledDate: date(2026, 12, 4))
         done.status = .done
-        let all = [overdue, carried, tomorrow, sunday, nextWeek, earlierDue, later, loose, done]
+
+        let meeting = Meeting(title: "评审", startDate: testNow)
+        context.insert(meeting)
+        let dupA = MeetingService.addActionItem("发合同", to: meeting, in: context)
+        dupA.sourceActionItemTitle = "发合同"
+        let dupB = MeetingService.addActionItem("发合同", to: meeting, in: context)
+        dupB.sourceActionItemTitle = "发合同"
+
+        let all = [overdue, overdueRescheduled, carried, today, tomorrow, sunday, nextWeek, earlierDue, later, loose, done, dupA, dupB]
         all.forEach(context.insert)
         try context.save()
 
         let groups = PlanQueries.timeline(openTasks: all, now: testNow, calendar: testCalendar)
         let byBucket = Dictionary(uniqueKeysWithValues: groups.map { ($0.bucket, $0.tasks.map(\.title)) })
         #expect(groups.map(\.bucket) == [.overdue, .today, .tomorrow, .thisWeek, .nextWeek, .later, .unscheduled])
-        #expect(byBucket[.overdue] == ["overdue"])
-        #expect(byBucket[.today] == ["carried"])
+        #expect(byBucket[.overdue] == ["overdue", "overdueRescheduled"])
+        #expect(byBucket[.today] == ["today", "carried"])
         #expect(byBucket[.tomorrow] == ["tomorrow"])
         #expect(byBucket[.thisWeek] == ["sunday"])
         #expect(byBucket[.nextWeek] == ["nextWeek", "earlierDue"])
         #expect(byBucket[.later] == ["later"])
-        #expect(byBucket[.unscheduled] == ["loose"])
+        #expect(byBucket[.unscheduled] == ["loose", "发合同"])
+
+        // When focus is stopped after `today` started, it no longer sorts ahead of carried by current-task privilege.
+        carried.priority = .high
+        let afterStop = PlanQueries.timeline(
+            openTasks: all,
+            now: testNow,
+            calendar: testCalendar,
+            stoppedAt: testNow.addingTimeInterval(60)
+        )
+        let todayAfterStop = Dictionary(uniqueKeysWithValues: afterStop.map { ($0.bucket, $0.tasks.map(\.title)) })[.today]
+        #expect(todayAfterStop == ["carried", "today"])
     }
 
     @Test func timelineOnSundayPutsMondayInTomorrow() throws {
@@ -326,26 +350,70 @@ struct ServiceTests {
         let old = Project(name: "旧")
         let new = Project(name: "新")
         let other = Project(name: "别处")
+        let mOld = Milestone(title: "旧里程碑", project: old)
+        let mOther = Milestone(title: "别处里程碑", project: other)
         let meeting = Meeting(title: "评审", startDate: testNow, project: old)
         [old, new, other].forEach(context.insert)
+        [mOld, mOther].forEach(context.insert)
         context.insert(meeting)
         let follows = MeetingService.addActionItem("跟进", to: meeting, in: context)
+        follows.milestone = mOld
         let loose = MeetingService.addActionItem("无项目", to: meeting, in: context)
         loose.project = nil
         let elsewhere = MeetingService.addActionItem("别处的", to: meeting, in: context)
         elsewhere.project = other
+        elsewhere.milestone = mOther
         let finished = MeetingService.addActionItem("已完成", to: meeting, in: context)
+        finished.milestone = mOld
         finished.status = .done
+
+        let past = testNow.addingTimeInterval(-3600)
+        meeting.updatedAt = past
+        [follows, loose, elsewhere, finished].forEach { $0.updatedAt = past }
         try context.save()
 
         MeetingService.setProject(new, for: meeting)
-        #expect(meeting.project === new)
-        #expect(follows.project === new && loose.project === new)
-        #expect(elsewhere.project === other)
-        #expect(finished.project === old)
+        #expect(meeting.project === new && meeting.updatedAt > past)
+        #expect(follows.project === new && follows.milestone == nil && follows.updatedAt > past)
+        #expect(loose.project === new && loose.updatedAt > past)
+        #expect(elsewhere.project === other && elsewhere.milestone === mOther && elsewhere.updatedAt == past)
+        #expect(finished.project === old && finished.milestone === mOld && finished.updatedAt == past)
 
+        // Setting the same project is a no-op and does not absorb newly unfiled items or touch timestamps.
+        let unfiledAfterMove = MeetingService.addActionItem("后加无项目", to: meeting, in: context)
+        unfiledAfterMove.project = nil
+        meeting.updatedAt = past
+        unfiledAfterMove.updatedAt = past
+        MeetingService.setProject(new, for: meeting)
+        #expect(unfiledAfterMove.project == nil && unfiledAfterMove.updatedAt == past && meeting.updatedAt == past)
+
+        // Moving to nil detaches open items in `new`, then linking nil -> old carries loose items along.
         MeetingService.setProject(nil, for: meeting)
         #expect(meeting.project == nil && follows.project == nil)
+        MeetingService.setProject(old, for: meeting)
+        #expect(meeting.project === old && follows.project === old && elsewhere.project === other)
+    }
+
+    @Test func relinkingActionItemMeetingDoesNotResurrectOfflineDuplicate() throws {
+        let m1 = Meeting(title: "评审1", startDate: testNow)
+        let m2 = Meeting(title: "评审2", startDate: testNow.addingTimeInterval(3600))
+        context.insert(m1)
+        context.insert(m2)
+        m1.notes = "- [ ] 发合同"
+        let first = try #require(MeetingService.createActionItemsFromNotes(of: m1, in: context).first)
+        let duplicate = MeetingService.addActionItem("发合同", to: m1, in: context)
+        duplicate.sourceActionItemTitle = "发合同"
+        try context.save()
+
+        let visible = MeetingService.visibleActionItem(for: first)
+        MeetingService.setMeeting(m2, for: visible, in: context)
+        try context.save()
+
+        let remaining = try context.fetch(FetchDescriptor<TaskItem>())
+        #expect(remaining.count == 1)
+        #expect(remaining.first?.id == visible.id)
+        #expect(remaining.first?.sourceMeeting === m2)
+        #expect(remaining.first?.sourceActionItemTitle == nil)
     }
 
     @Test func offlineActionItemCopiesCoalesceWithoutDroppingDivergentEdits() throws {

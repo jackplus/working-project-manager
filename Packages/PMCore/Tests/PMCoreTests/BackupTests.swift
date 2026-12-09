@@ -80,12 +80,23 @@ struct BackupTests {
     }
 
     @Test func markdownReport() throws {
+        let scheduledLoose = TaskItem(title: "预约体检", priority: .high, scheduledDate: date(2026, 12, 5))
+        context.insert(scheduledLoose)
+        try context.save()
+
         let md = try BackupService.markdown(in: context, now: testNow, calendar: testCalendar)
         #expect(md.hasPrefix("# working PM 导出"))
         #expect(md.contains("### working PM（进行中 · 25%）"))
         #expect(md.contains("- [ ] MVP 可用"))
         #expect(md.contains("- [ ] 实现数据模型（正在做，高优先级"))
         #expect(md.contains("项目周会"))
-        #expect(md.contains("## 未归类任务（无项目、无日期）\n\n- [ ] 买显示器支架"))
+        #expect(md.contains("## 无项目待办\n\n"))
+        #expect(md.contains("- [ ] 预约体检（高优先级，"))
+        #expect(md.contains("- [ ] 买显示器支架\n"))
+
+        // Empty loose-tasks section renders placeholder.
+        let emptyContainer = try PMStore.makeContainer(.inMemory)
+        let emptyMD = try BackupService.markdown(in: emptyContainer.mainContext, now: testNow, calendar: testCalendar)
+        #expect(emptyMD.contains("## 无项目待办\n\n（无）\n"))
     }
 }
